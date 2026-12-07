@@ -1,0 +1,20 @@
+{
+  "name": "billy-local",
+  "interface": {
+    "displayName": "24 Billys 本地插件"
+  },
+  "plugins": [
+    {
+      "name": "24-billys",
+      "source": {
+        "source": "local",
+        "path": "./plugins/24-billys"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

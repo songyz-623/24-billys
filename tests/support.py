@@ -1,0 +1,40 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN = ROOT / "plugins/24-billys"
+
+
+class BillyCase(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.temp = Path(temp.name).resolve()
+        self.cwd = self.temp / "project A"
+        self.cwd.mkdir()
+        self.env = dict(os.environ, HOME=str(self.temp), BILLY_HOME=str(self.temp / "data"),
+                        PYTHONDONTWRITEBYTECODE="1")
+        self.plugin = PLUGIN
+
+    def process(self, path, args, payload):
+        return subprocess.run([sys.executable, str(path), *args], input=json.dumps(payload),
+                              text=True, capture_output=True, cwd=self.cwd, env=self.env)
+
+    def call(self, op, **payload):
+        p = self.process(self.plugin / "scripts/billy_cli.py", [op], payload)
+        self.assertTrue(p.stdout, p.stderr)
+        value = json.loads(p.stdout)
+        if p.returncode and "error" not in value:
+            self.fail((value, p.stderr))
+        return value
+
+    def enable(self, mode="project"):
+        return self.call("scope.enable", mode=mode, root=str(self.cwd))
+
+    def role(self, name):
+        return self.call("role.ensure", name=name, background="工作中形成", abilities=["验收"])["id"]

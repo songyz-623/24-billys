@@ -1,0 +1,12 @@
+{
+  "name": "24-billys",
+  "version": "0.4.0",
+  "description": "在本机 Codex 中积累有性格的职能角色、私有经验与会话来源，按需学习开源技能。",
+  "skills": "./skills/",
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "24-billys",
+    "shortDescription": "让职能角色形成自己的判断，记得每次改变主意的原因",
+    "category": "Productivity"
+  }
+}
