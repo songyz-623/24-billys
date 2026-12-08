@@ -196,6 +196,27 @@ class V2CoreTests(BillyCase):
         # Non-destructive: old v1 files are untouched
         self.assertTrue((v1_codex / "memory.sqlite3").exists())
 
+    def test_persona_create_never_leaves_empty_background_or_abilities(self):
+        self.assertEqual(self.run_cli(["init"]).returncode, 0)
+        # Case 1: Only --do provided (simulating an agent omitting --background and --ability)
+        r1 = self.run_cli([
+            "--json", "persona", "create", "设计师",
+            "--do", "梳理信息架构与交互流程、规划界面布局、产出可交互原型",
+            "--dont", "不改后端接口",
+        ])
+        self.assertEqual(r1.returncode, 0, r1.stderr)
+        c1 = json.loads(r1.stdout)
+        self.assertTrue(c1["background"].strip())
+        self.assertIn("梳理信息架构与交互流程", c1["abilities"])
+        self.assertGreaterEqual(len(c1["abilities"]), 2)
+
+        # Case 2: Bare occupation name only
+        r2 = self.run_cli(["--json", "persona", "create", "销售"])
+        self.assertEqual(r2.returncode, 0, r2.stderr)
+        c2 = json.loads(r2.stdout)
+        self.assertTrue(c2["background"].strip())
+        self.assertTrue(c2["abilities"])
+
 
 if __name__ == "__main__":
     unittest.main()

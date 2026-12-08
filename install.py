@@ -40,7 +40,7 @@ def instructions(host_ids: list[str]) -> str:
         "",
         "你默认从主人格「比利」接手。请遵循极简三步主循环：",
         f"1. **路由判断**：轻量杂活直接完成；复杂任务先运行 `python3 {CLI} route --task \"<任务>\"`。",
-        "   - 命中已有角色 → 唤醒该角色；需要新专业领域时，按 `split_mode`（默认先向用户简短提议，确认后再 `persona create`）分裂新角色。",
+        "   - 命中已有角色 → 唤醒该角色；需要新专业领域时，按 `split_mode`（默认先向用户简短提议，确认后再用 `persona create` 填齐 `--background`、`--ability`、`--do`、`--dont`、`--personality`）分裂新角色。",
         f"2. **聚光灯执行（上下文隔离）**：运行 `python3 {CLI} brief <角色名> --task \"<任务>\"` 获取干净简报。",
         "   - 若当前宿主支持 Subagent，请把简报派发给**全新 Subagent 窗口**独立执行，避免污染主会话与其他角色。",
         "   - 角色只能读取自己的私有记忆与共享记忆（读取底层记忆时可加 `BILLY_READER=<角色ID>`）。",

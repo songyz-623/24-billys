@@ -53,6 +53,37 @@ DEFAULT_TRIGGERS = {
     "销售": ["报价", "客户", "合同", "商务", "话术", "复盘"],
 }
 
+DEFAULT_ABILITIES = {
+    "比利": ["任务拆解与路由", "角色分裂与生命周期管理", "跨角色交接汇总"],
+    "设计师": ["信息架构与交互流程梳理", "界面布局与视觉规范设计", "可交互原型产出与走查"],
+    "产品经理": ["需求拆解与范围界定", "用户故事与验收标准编写", "优先级排期与方案评审"],
+    "架构师": ["系统架构与模块边界设计", "技术选型与性能权衡", "接口契约与重构方案评审"],
+    "工程师": ["功能模块实现与调试", "问题定位与根因修复", "代码重构与质量把关"],
+    "前端": ["页面组件与交互状态实现", "响应式布局与样式还原", "前端性能与兼容性排查"],
+    "后端": ["服务端接口与业务逻辑实现", "数据建模与查询优化", "并发安全与鉴权控制"],
+    "测试": ["测试计划与边界用例设计", "缺陷复现与回归验证", "上线前质量风险把关"],
+    "安全审计员": ["权限边界与越权风险排查", "输入校验与注入漏洞审计", "依赖与供应链安全检查"],
+    "销售": ["目标客群痛点与卖点提炼", "冷启动推广渠道与转化策划", "客户异议处理与增长复盘"],
+}
+
+
+def _default_background(name: str, scope_do: str) -> str:
+    if scope_do.strip():
+        return f"因本项目专项需要而分裂出的{name}，聚焦于{scope_do.strip().rstrip('。.')}。"
+    return f"因本项目专项工作需要而分裂出的{name}，负责该领域的独立分析与高质量交付。"
+
+
+def _default_abilities(name: str, scope_do: str) -> list[str]:
+    if scope_do.strip():
+        parts = [
+            p.strip(" 。.；;，,")
+            for p in re.split(r"[、，,;；\n]+", scope_do.strip())
+            if p.strip(" 。.；;，,")
+        ]
+        if parts:
+            return parts[:5]
+    return list(DEFAULT_ABILITIES.get(name, [f"{name}领域的专项分析与交付"]))
+
 
 def clean_personality(text: str) -> str:
     return "\n".join(TRAIT_MARKER.sub("", line) for line in text.splitlines()).strip()
@@ -272,9 +303,15 @@ def ensure(
         raise Error("role_filename_conflict")
 
     if ctx.global_roles and resolved_name != "比利":
-        background = f"作为全局{resolved_name}参与工作；项目经历可在相应项目中查询。"
-    elif origin_sid:
-        background = (background.strip() + f"\n\n来源会话：{origin_sid}").strip()
+        resolved_bg = f"作为全局{resolved_name}参与工作；项目经历可在相应项目中查询。"
+    else:
+        resolved_bg = background.strip() if isinstance(background, str) and background.strip() else _default_background(resolved_name, scope_do)
+        if origin_sid:
+            resolved_bg = f"{resolved_bg}\n\n来源会话：{origin_sid}"
+
+    cleaned_abilities = [str(x).strip() for x in abilities if str(x).strip()]
+    if not cleaned_abilities:
+        cleaned_abilities = _default_abilities(resolved_name, scope_do)
 
     if personality is None:
         personality = (
@@ -295,7 +332,7 @@ def ensure(
     if model_hint not in ("inherit", "fast", "strong"):
         raise Error("invalid_model_hint")
 
-    abilities_block = "\n".join("- " + x.strip() for x in abilities if str(x).strip())
+    abilities_block = "\n".join("- " + x for x in cleaned_abilities)
     boundary_block = _format_boundaries(scope_do, scope_dont)
     triggers_json = json.dumps(trigger_list, ensure_ascii=False)
 
@@ -308,7 +345,7 @@ def ensure(
         f"model_hint: {model_hint}\n"
         f"---\n\n"
         f"# {resolved_name}\n\n"
-        f"## 背景\n{background.strip()}\n\n"
+        f"## 背景\n{resolved_bg}\n\n"
         f"## 能力\n{abilities_block}\n\n"
         f"## 边界\n{boundary_block}\n\n"
         f"## 专业技能\n\n"
