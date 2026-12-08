@@ -1,4 +1,6 @@
-"""Discover Agent Skills and read one bounded, versioned package without executing it."""
+"""Discover Agent Skills across all mainstream host paths, marketplaces, skills.sh, and GitHub."""
+from __future__ import annotations
+
 import hashlib
 import io
 import json
@@ -11,20 +13,41 @@ import urllib.request
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from scope import Error
+from scope import Error, Scope
 
 LIMIT = 24 * 1024 * 1024
 MAX_FILES = 512
 IGNORE = {".git", "__pycache__", ".DS_Store"}
 LICENSE = re.compile(r"^(licen[sc]e|copying)(?:\.(?:md|txt|rst))?$", re.I)
 NOTICE = re.compile(r"^notice(?:\.(?:md|txt|rst))?$", re.I)
-SUPPORTED = {"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MPL-2.0",
-             "GPL-2.0-only", "GPL-3.0-only", "LGPL-3.0-only", "AGPL-3.0-only", "0BSD"}
+SUPPORTED = {
+    "MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MPL-2.0",
+    "GPL-2.0-only", "GPL-3.0-only", "LGPL-3.0-only", "AGPL-3.0-only", "0BSD",
+}
 REPO = re.compile(r"[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+")
 SHA = re.compile(r"[0-9a-f]{40}")
 
+PROJECT_SKILL_DIRS = (
+    ".billy/skills",
+    ".agents/skills",
+    ".claude/skills",
+    ".codex/skills",
+    ".trae/skills",
+    ".kimi/skills",
+)
+HOME_SKILL_DIRS = (
+    ".agents/skills",
+    ".config/agents/skills",
+    ".claude/skills",
+    ".codex/skills",
+    ".trae/skills",
+    ".kimi/skills",
+    ".hermes/skills",
+    ".gemini/config/skills",
+)
 
-def header(raw):
+
+def header(raw: bytes) -> dict:
     lines = raw.decode("utf8").splitlines()
     if not lines or lines[0] != "---" or "---" not in lines[1:]:
         raise Error("invalid_skill_header")
@@ -38,20 +61,18 @@ def header(raw):
     return fields
 
 
-def licenses(raw):
+def licenses(raw: bytes) -> str:
     text = raw.decode("utf8").strip()
     spdx = re.fullmatch(r"SPDX-License-Identifier:[ \t]*([A-Za-z0-9.-]+)", text)
     if spdx and spdx[1] in SUPPORTED:
         return spdx[1]
-    # Fingerprint the complete standard terms after normalizing case and whitespace.
-    # For MIT only the title and the copyright holder above the grant may vary.
     terms = text.lower()
     start = terms.find("permission is hereby granted")
     if start >= 0:
         preamble = [line.strip() for line in terms[:start].splitlines() if line.strip()]
         if all(line == "mit license" or re.fullmatch(r"(?:copyright|©) .+", line) for line in preamble):
             terms = terms[start:]
-    fingerprint = hashlib.sha256(" ".join(terms.split()).encode()).hexdigest()
+    fingerprint = hashlib.sha256(" ".join(terms.split()).encode("utf8")).hexdigest()
     if fingerprint == "56959050891f7b737ac4e803051170c7197f02df73d80bd9a78d968e305bf558":
         return "MIT"
     if fingerprint == "948703bcf1cb4a2dafd21676dd01e40a58fe21bd9b425c000b9070eccb441092":
@@ -59,9 +80,9 @@ def licenses(raw):
     raise Error("open_license_unverified")
 
 
-def request(url, limit=LIMIT):
+def request(url: str, limit: int = LIMIT) -> bytes:
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Billy-role-skills"})
+        req = urllib.request.Request(url, headers={"User-Agent": "24-Billys-v2"})
         with urllib.request.urlopen(req, timeout=12) as response:
             raw = response.read(limit + 1)
     except (OSError, urllib.error.URLError) as exc:
@@ -71,15 +92,15 @@ def request(url, limit=LIMIT):
     return raw
 
 
-def github_api(endpoint):
+def github_api(endpoint: str):
     return json.loads(request("https://api.github.com/" + endpoint))
 
 
-def valid_repo(name):
-    return isinstance(name, str) and REPO.fullmatch(name) and name.split("/")[1] not in (".", "..")
+def valid_repo(name: str) -> bool:
+    return bool(isinstance(name, str) and REPO.fullmatch(name) and name.split("/")[1] not in (".", ".."))
 
 
-def public_market(query):
+def public_market(query: str):
     params = urllib.parse.urlencode({"q": query, "limit": 12})
     rows = json.loads(request("https://skills.sh/api/search?" + params, limit=1024 * 1024))
     if not isinstance(rows, dict) or not isinstance(rows.get("skills"), list):
@@ -89,12 +110,18 @@ def public_market(query):
         repo, slug = row.get("source"), row.get("skillId")
         if not valid_repo(repo) or not isinstance(slug, str) or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
             continue
-        results.append(dict(source="skills.sh", name=row.get("name") or slug, repo=repo,
-                            slug=slug, installs=row.get("installs"), catalog=f"https://skills.sh/{repo}/{slug}"))
+        results.append({
+            "source": "skills.sh",
+            "name": row.get("name") or slug,
+            "repo": repo,
+            "slug": slug,
+            "installs": row.get("installs"),
+            "catalog": f"https://skills.sh/{repo}/{slug}",
+        })
     return results, []
 
 
-def github(query, repo):
+def github(query: str, repo: str | None):
     if repo:
         repos = [{"full_name": repo}]
     else:
@@ -122,34 +149,47 @@ def github(query, repo):
                 words = query.casefold().split()
                 if path.parent != PurePosixPath(".") and not all(word in label.casefold() for word in words):
                     continue
-                items.append(dict(source="github", name=label, repo=name, revision=commit,
-                                  folder=str(path.parent), stars=row.get("stargazers_count"),
-                                  updated=row.get("pushed_at")))
+                items.append({
+                    "source": "github",
+                    "name": label,
+                    "repo": name,
+                    "revision": commit,
+                    "folder": str(path.parent),
+                    "stars": row.get("stargazers_count"),
+                    "updated": row.get("pushed_at"),
+                })
         except (Error, KeyError) as exc:
             errors.append(name + ": " + str(exc))
     return items, errors
 
 
-def safe_path(name):
-    return bool(name and not re.search(r"[\\:\x00-\x1f]", name)
-                and all(part not in ("", ".", "..") for part in name.split("/")))
+def safe_path(name: str) -> bool:
+    return bool(
+        name
+        and not re.search(r"[\\:\x00-\x1f]", name)
+        and all(part not in ("", ".", "..") for part in name.split("/"))
+    )
 
 
-def roots(env_key):
+def env_roots(env_key: str) -> list[Path]:
     return [Path(p).expanduser().resolve() for p in os.environ.get(env_key, "").split(os.pathsep) if p]
 
 
-def local_roots(ctx, source):
-    project = Path(ctx.project)
+def local_roots(ctx: Scope, source: str):
+    project = Path(ctx.project) if ctx.project != "*" else Path.cwd().resolve()
     if source == "local":
-        dirs = roots("BILLY_SKILL_PATH")
-        for base in (project, Path.home()):
-            dirs.extend(base / path for path in (".agents/skills", ".codex/skills", ".claude/skills"))
+        dirs = list(env_roots("BILLY_SKILL_PATH"))
+        dirs.extend(project / p for p in PROJECT_SKILL_DIRS)
+        dirs.extend(Path.home() / p for p in HOME_SKILL_DIRS)
         for directory in dirs:
-            for skill in directory.glob("*/SKILL.md"):
+            if not directory.is_dir():
+                continue
+            for skill in sorted(directory.glob("*/SKILL.md")):
+                if skill.parent.name.startswith("_"):
+                    continue
                 yield skill.parent, skill.parent
         return
-    catalogs = roots("BILLY_MARKETPLACES")
+    catalogs = env_roots("BILLY_MARKETPLACES")
     catalogs += [project / name / "marketplace.json" for name in (".agents/plugins", ".claude-plugin")]
     for catalog in catalogs:
         if not catalog.is_file():
@@ -157,7 +197,7 @@ def local_roots(ctx, source):
         root = catalog.parent.parent
         if catalog.parent.name == "plugins" and root.name == ".agents":
             root = root.parent
-        for plugin in json.loads(catalog.read_text()).get("plugins", []):
+        for plugin in json.loads(catalog.read_text(encoding="utf8")).get("plugins", []):
             item = plugin.get("source")
             path = item.get("path") if isinstance(item, dict) and item.get("source") == "local" else item
             if not isinstance(path, str) or not safe_path(path.removeprefix("./")):
@@ -165,11 +205,45 @@ def local_roots(ctx, source):
             directory = (root / path).resolve()
             if not directory.is_relative_to(root):
                 continue
-            for entry in (directory / "skills").glob("*/SKILL.md"):
+            for entry in sorted((directory / "skills").glob("*/SKILL.md")):
                 yield entry.parent, root
 
 
-def discover(ctx, query, source="local", repo=None):
+def scan_local(ctx: Scope, query: str = "") -> dict:
+    """Scan all installed local/project/host skills across mainstream agent directories."""
+    terms = [t.casefold() for t in re.split(r"[\s,，]+", query.strip()) if t.strip()]
+    matches, errors = [], []
+    seen = set()
+    for directory, boundary in local_roots(ctx, "local"):
+        resolved = directory.resolve()
+        entry = resolved / "SKILL.md"
+        if resolved in seen or not entry.resolve().is_relative_to(boundary.resolve()) or entry.is_symlink():
+            continue
+        seen.add(resolved)
+        try:
+            with entry.open("rb") as file:
+                meta = header(file.read(65536))
+        except (OSError, ValueError) as exc:
+            errors.append(f"{resolved}: {exc}")
+            continue
+        if meta["name"] == "24-billys":
+            continue
+        haystack = (meta["name"] + " " + meta.get("description", "")).casefold()
+        if terms and not any(t in haystack for t in terms):
+            continue
+        origin = "project_generated" if resolved.is_relative_to(ctx.skills_dir.resolve()) else "local"
+        matches.append({
+            "source": origin,
+            "name": meta["name"],
+            "description": meta.get("description", ""),
+            "entry": str(entry),
+            "directory": str(resolved),
+            "boundary": str(boundary.resolve()),
+        })
+    return {"skills": matches, "errors": errors}
+
+
+def discover(ctx: Scope, query: str, source: str = "local", repo: str | None = None):
     if not isinstance(query, str) or not query.strip() or len(query) > 160:
         raise Error("invalid_skill_query")
     query = query.strip()
@@ -179,6 +253,7 @@ def discover(ctx, query, source="local", repo=None):
         return public_market(query)
     if source not in ("local", "marketplace") or repo is not None:
         raise Error("invalid_skill_source")
+    terms = [t.casefold() for t in re.split(r"[\s,，]+", query) if t.strip()]
     matches, errors = [], []
     seen = set()
     for directory, boundary in local_roots(ctx, source):
@@ -192,13 +267,19 @@ def discover(ctx, query, source="local", repo=None):
         except (OSError, ValueError) as exc:
             errors.append(str(directory) + ": " + str(exc))
             continue
-        if query.casefold() in (meta["name"] + " " + meta.get("description", "")).casefold():
-            matches.append(dict(source=source, name=meta["name"], description=meta.get("description", ""),
-                                directory=str(directory.resolve()), boundary=str(boundary.resolve())))
+        haystack = (meta["name"] + " " + meta.get("description", "")).casefold()
+        if any(t in haystack for t in terms):
+            matches.append({
+                "source": source,
+                "name": meta["name"],
+                "description": meta.get("description", ""),
+                "directory": str(directory.resolve()),
+                "boundary": str(boundary.resolve()),
+            })
     return matches, errors
 
 
-def disk_files(candidate):
+def disk_files(candidate: dict):
     directory = Path(candidate["directory"])
     root = Path(candidate["boundary"])
     if not directory.resolve().is_relative_to(root) or directory.resolve() != directory:
@@ -206,7 +287,7 @@ def disk_files(candidate):
     files = {}
     total = 0
 
-    def collect(path, name):
+    def collect(path: Path, name: str):
         nonlocal total
         if not safe_path(name) or path.is_symlink() or not path.is_file():
             raise Error("invalid_package_path")
@@ -239,7 +320,7 @@ def disk_files(candidate):
     return files, inherited
 
 
-def github_files(candidate):
+def github_files(candidate: dict):
     repo, rev = candidate["repo"], candidate["revision"]
     archive = request(f"https://codeload.github.com/{repo}/zip/{rev}")
     folder = PurePosixPath(candidate["folder"])
@@ -274,8 +355,12 @@ def github_files(candidate):
                 if total > LIMIT or len(files) >= MAX_FILES:
                     raise Error("source_too_large")
                 mode = info.external_attr >> 16
-                if (not safe_path(key) or key in files or stat.S_IFMT(mode) not in (0, stat.S_IFREG)
-                        or (inherited is None and key.split("/")[0] == ".billy-licenses")):
+                if (
+                    not safe_path(key)
+                    or key in files
+                    or stat.S_IFMT(mode) not in (0, stat.S_IFREG)
+                    or (inherited is None and key.split("/")[0] == ".billy-licenses")
+                ):
                     raise Error("invalid_package_path")
                 raw = bundle.read(info)
                 files[key] = (raw, bool(mode & stat.S_IXUSR))
@@ -286,7 +371,7 @@ def github_files(candidate):
     return files, layers
 
 
-def resolve_candidate(candidate):
+def resolve_candidate(candidate: dict) -> dict:
     if candidate["source"] != "skills.sh":
         return candidate
     matches, errors = github(candidate["slug"], candidate["repo"])
@@ -296,7 +381,7 @@ def resolve_candidate(candidate):
     return dict(exact[0], catalog=candidate["catalog"], slug=candidate["slug"])
 
 
-def contents(candidate):
+def contents(candidate: dict):
     files, inherited = github_files(candidate) if candidate["source"] == "github" else disk_files(candidate)
     if "SKILL.md" not in files:
         raise Error("missing_entry")
@@ -319,6 +404,7 @@ def contents(candidate):
             licenses(data)
     declared = meta.get("license", "")
     if declared and declared != license_id and not re.fullmatch(
-            r"(?:see |complete terms in )?licen[sc]e(?:\.(?:txt|md))?\.?", declared, re.I):
+        r"(?:see |complete terms in )?licen[sc]e(?:\.(?:txt|md))?\.?", declared, re.I
+    ):
         raise Error("open_license_unverified")
     return files, meta, license_id

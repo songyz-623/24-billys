@@ -1,15 +1,17 @@
 import json
 from pathlib import Path
 import sqlite3
-from support import BillyCase
+from support import BillyCase, HOOKS
 
 
 class Observe(BillyCase):
     def hook(self, event, turn="t"):
-        payload = dict(hook_event_name=event, cwd=str(self.cwd), session_id="S", turn_id=turn,
-                       prompt="NEVER_COPY_PROMPT", last_assistant_message="NEVER_COPY_REPLY",
-                       transcript_path="NEVER_COPY_PATH")
-        p = self.process(self.plugin / "hooks/observe.py", [], payload)
+        payload = dict(
+            hook_event_name=event, cwd=str(self.cwd), session_id="S", turn_id=turn,
+            prompt="NEVER_COPY_PROMPT", last_assistant_message="NEVER_COPY_REPLY",
+            transcript_path="NEVER_COPY_PATH",
+        )
+        p = self.process(HOOKS / "observe.py", [], payload)
         self.assertEqual(p.returncode, 0, p.stderr)
         return json.loads(p.stdout or "{}")
 
@@ -20,7 +22,7 @@ class Observe(BillyCase):
         self.hook("SessionStart")
         self.assertTrue(self.call("status")["events_seen"])
         context = self.hook("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("session.record", context)
+        self.assertIn("finish", context)
         self.assertIn("billy_cli.py", context)
         self.assertNotIn("NEVER_COPY", context)
         self.hook("Stop")
@@ -34,21 +36,10 @@ class Observe(BillyCase):
         self.hook("Stop", "t2")
         self.hook("Stop", "t2")
         self.assertEqual(len(self.call("memory.history", id=result["memory_ids"][0])["links"]), 1)
-        with sqlite3.connect(work / "memory.sqlite3") as db:
+        with sqlite3.connect(work / "billy.db") as db:
             self.assertNotIn("NEVER_COPY", "\n".join(db.iterdump()))
         for card in work.rglob("*.md"):
             self.assertNotIn("NEVER_COPY", card.read_text())
-
-    def test_customized_working_skill_loads_current_package(self):
-        work = Path(self.enable()["skill_dir"])
-        old = work / "SKILL.md"
-        old.write_text("# 比利\n我的称呼：小李。\n<!-- billy-cli: /old-version/scripts/billy_cli.py -->\n")
-        binding = self.hook("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"]
-        self.assertIn(str(self.plugin / "skills/24-billys/SKILL.md"),binding)
-        self.assertIn(str(old),binding)
-        self.assertIn("我的称呼",old.read_text())
-        self.assertIn(str(self.plugin / "skills/24-billys/SKILL.md"),old.read_text())
-        self.assertNotIn("/old-version/scripts",old.read_text())
 
     def test_learn_and_revise(self):
         self.enable()

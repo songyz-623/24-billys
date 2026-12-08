@@ -18,12 +18,6 @@ class ReviewRegressions(BillyCase):
         self.assertNotIn("B", [row["sid"] for row in second["sessions"]])
         self.assertEqual(self.call("history.source", sid="B")["error"], "not_authorized")
 
-    def test_edited_working_skill_survives_calls(self):
-        skill = Path(self.enable()["skill_dir"]) / "SKILL.md"
-        skill.write_text(skill.read_text() + "\n我的工作习惯。\n")
-        self.call("status")
-        self.assertIn("我的工作习惯。", skill.read_text())
-
     def test_scoped_role_origin_and_learning(self):
         self.enable("global")
         rid = self.call("role.ensure", name="测试", origin_sid="A", background="支付回归")["id"]

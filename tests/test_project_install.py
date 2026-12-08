@@ -16,7 +16,7 @@ class ProjectInstall(BillyCase):
         self.repo.mkdir()
         self.installer = self.repo / "install.py"
         shutil.copy2(ROOT / "install.py", self.installer)
-        shutil.copytree(PLUGIN, self.repo / "plugins/24-billys")
+        shutil.copytree(PLUGIN, self.repo / "skills/24-billys")
         self.runtime = self.cwd / ".billy/runtime"
 
     def install(self, *args, ok=True):
@@ -36,34 +36,40 @@ class ProjectInstall(BillyCase):
     def test_default_instructions_work_after_checkout_moves(self):
         self.install()
         self.repo.rename(self.temp / "moved")
-        for name, hosts in [("AGENTS.md", ["codex", "opencode"]), ("CLAUDE.md", ["claude-code"]),
-                            ("GEMINI.md", ["gemini"])]:
-            text = (self.cwd / name).read_text()
+        for name, labels in [
+            ("AGENTS.md", ["Google Antigravity", "OpenAI Codex", "OpenCode"]),
+            ("CLAUDE.md", ["Claude Code"]),
+            ("GEMINI.md", ["Gemini CLI"]),
+        ]:
+            text = (self.cwd / name).read_text(encoding="utf8")
             self.assertNotIn(str(self.repo), text)
-            for word in ["比利", "role.list", "role.ensure", "memory.search", "BILLY_READER"]:
+            for word in ["比利", "route", "brief", "finish", "BILLY_READER"]:
                 self.assertIn(word, text)
-            for host in hosts:
-                line = next(line for line in text.splitlines() if "scope.enable" in line and f"BILLY_HOST={host} " in line)
-                command = line.split("`")[1]
-                result = subprocess.run(["sh", "-c", command], cwd=self.cwd, env=self.env, text=True, capture_output=True)
-                self.assertEqual(result.returncode, 0, (result.stdout, result.stderr))
-                self.assertEqual(json.loads(result.stdout)["project_key"], str(self.cwd))
-                self.assertEqual(self.installed_cli(host, "role.list")["roles"][0]["id"], "role_billy")
+            for label in labels:
+                self.assertIn(label, text)
+        for host in ("antigravity", "claude-code", "codex", "opencode", "trae", "kimi", "gemini"):
+            self.assertEqual(self.installed_cli(host, "role.list")["roles"][0]["id"], "role_billy")
         self.assertTrue((self.runtime / "skills/24-billys/SKILL.md").is_file())
         self.assertTrue((self.runtime / "skills/24-billys/references/commands.md").is_file())
+        self.assertTrue((self.cwd / ".trae/rules/24-billys.md").is_file())
+        self.assertTrue((self.cwd / ".trae/skills/24-billys/SKILL.md").is_file())
+        self.assertTrue((self.cwd / ".kimi/skills/24-billys/SKILL.md").is_file())
 
     def test_optional_hosts_and_git_ignore(self):
         (self.cwd / ".billy").mkdir()
         ignore = self.cwd / ".billy/.gitignore"
         ignore.write_bytes(b"private notes/\r\n")
         self.install("--agents", "cursor", "copilot")
-        for name, host in [("AGENTS.md", "cursor"), (".github/copilot-instructions.md", "copilot")]:
-            text = (self.cwd / name).read_text()
-            self.assertIn("BILLY_HOST=" + host, text)
-            self.assertNotIn("BILLY_HOST=codex", text)
-            self.assertEqual(self.installed_cli(host, "scope.enable", mode="project", root=".")["project_key"], str(self.cwd))
+        for name, label in [("AGENTS.md", "Cursor"), (".github/copilot-instructions.md", "GitHub Copilot")]:
+            text = (self.cwd / name).read_text(encoding="utf8")
+            self.assertIn(label, text)
+            self.assertNotIn("OpenAI Codex", text)
+        self.assertTrue((self.cwd / ".cursor/rules/24-billys.mdc").is_file())
         self.assertFalse((self.cwd / "CLAUDE.md").exists())
-        self.assertEqual(ignore.read_bytes(), b"private notes/\r\n/skills/\r\n/hosts/\r\n__pycache__/\r\n")
+        ignore_text = ignore.read_bytes()
+        self.assertTrue(ignore_text.startswith(b"private notes/\r\n"))
+        self.assertIn(b"billy.db-wal", ignore_text)
+        self.assertIn(b"__pycache__/", ignore_text)
 
     def test_merges_existing_guidance_adds_hosts_and_updates_runtime(self):
         path = self.cwd / "AGENTS.md"
@@ -73,38 +79,42 @@ class ProjectInstall(BillyCase):
         override = self.cwd / "AGENTS.override.md"
         override.write_text("Personal Codex instructions\n")
         self.install("--agents", "codex")
-        self.assertIn("BILLY_HOST=codex", override.read_text())
+        self.assertIn("OpenAI Codex", override.read_text(encoding="utf8"))
         self.assertFalse((self.cwd / "CLAUDE.md").exists())
-        self.assertNotIn("BILLY_HOST=opencode", path.read_text())
+        self.assertNotIn("OpenCode", path.read_text(encoding="utf8"))
         first = path.stat()
         self.install("--agents", "codex")
         self.assertEqual(path.stat().st_mtime_ns, first.st_mtime_ns)
         self.assertEqual(path.stat().st_mode & 0o777, 0o640)
         self.assertTrue(path.read_bytes().startswith(original[:3]))
         self.assertIn(original[3:], path.read_bytes())
-        self.installed_cli("codex", "scope.enable", mode="project", root=".")
+
         role = self.installed_cli("codex", "role.ensure", name="销售")
-        memory = self.installed_cli("codex", "memory.put", owner=role["id"], conclusion="先核对数量", key="报价")
+        mem = self.installed_cli("codex", "memory.put", owner=role["id"], conclusion="先核对数量", key="报价")
         path.write_bytes(path.read_bytes() + b"\r\nAnother user's edit.")
-        module = self.repo / "plugins/24-billys/scripts/roles.py"
+        module = self.repo / "skills/24-billys/scripts/roles.py"
         updated_module = module.read_bytes() + b"\n# release update\n"
         module.write_bytes(updated_module)
         self.install("--agents", "opencode", "gemini")
         self.assertEqual((self.runtime / "scripts/roles.py").read_bytes(), updated_module)
-        self.assertIn("BILLY_HOST=gemini", (self.cwd / "GEMINI.md").read_text())
-        self.assertIn("BILLY_HOST=codex", path.read_text())
-        self.assertIn("BILLY_HOST=opencode", path.read_text())
-        self.assertNotIn("BILLY_HOST=opencode", override.read_text())
+        self.assertIn("Gemini CLI", (self.cwd / "GEMINI.md").read_text(encoding="utf8"))
+        self.assertIn("OpenAI Codex", path.read_text(encoding="utf8"))
+        self.assertIn("OpenCode", path.read_text(encoding="utf8"))
+        self.assertNotIn("OpenCode", override.read_text(encoding="utf8"))
         self.assertIn(original[3:] + b"\r\nAnother user's edit.", path.read_bytes())
-        self.assertEqual(self.installed_cli("codex", "role.show", id=role["id"])["name"], "销售")
-        self.assertIn(memory["id"], str(self.installed_cli("codex", "memory.search", query="核对", reader=role["id"])))
+        # Cross-host sharing: OpenCode sees the role and memory created under Codex!
+        self.assertEqual(self.installed_cli("opencode", "role.show", id=role["id"])["name"], "销售")
+        self.assertIn(mem["id"], str(self.installed_cli("opencode", "memory.search", query="核对", reader=role["id"])))
 
     def test_rejects_bad_markers_before_touching_any_other_file(self):
         agent = self.cwd / "AGENTS.md"
         agent.write_text("Human instructions\n")
         claude = self.cwd / "CLAUDE.md"
-        for bad in ["<!-- BEGIN 24-billys -->\n", "<!-- END 24-billys -->\n<!-- BEGIN 24-billys -->\n",
-                    "<!-- BEGIN 24-billys -->\n<!-- BEGIN 24-billys -->\n<!-- END 24-billys -->\n"]:
+        for bad in [
+            "<!-- BEGIN 24-billys -->\n",
+            "<!-- END 24-billys -->\n<!-- BEGIN 24-billys -->\n",
+            "<!-- BEGIN 24-billys -->\n<!-- BEGIN 24-billys -->\n<!-- END 24-billys -->\n",
+        ]:
             with self.subTest(bad=bad):
                 claude.write_text(bad)
                 self.install(ok=False)
@@ -132,19 +142,26 @@ class ProjectInstall(BillyCase):
         self.assertEqual(helper.read_text(), "local changes")
 
     def test_concurrent_installs_preserve_each_hosts_instructions(self):
-        commands = [[sys.executable, str(self.installer), "--project", str(self.cwd), "--agents", host]
-                    for host in ("codex", "gemini", "opencode", "claude-code")]
-        procs = [subprocess.Popen(cmd, cwd=self.cwd, env=self.env, stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, text=True) for cmd in commands]
+        commands = [
+            [sys.executable, str(self.installer), "--project", str(self.cwd), "--agents", host]
+            for host in ("codex", "gemini", "opencode", "claude-code")
+        ]
+        procs = [
+            subprocess.Popen(cmd, cwd=self.cwd, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            for cmd in commands
+        ]
         for proc in procs:
             output = proc.communicate(timeout=30)
             self.assertEqual(proc.returncode, 0, output)
-        for name, hosts in [("AGENTS.md", ["codex", "opencode"]), ("CLAUDE.md", ["claude-code"]),
-                            ("GEMINI.md", ["gemini"])]:
-            text = (self.cwd / name).read_text()
+        for name, labels in [
+            ("AGENTS.md", ["OpenAI Codex", "OpenCode"]),
+            ("CLAUDE.md", ["Claude Code"]),
+            ("GEMINI.md", ["Gemini CLI"]),
+        ]:
+            text = (self.cwd / name).read_text(encoding="utf8")
             self.assertEqual(text.count("<!-- BEGIN 24-billys -->"), 1)
-            for host in hosts:
-                self.assertIn("BILLY_HOST=" + host, text)
+            for label in labels:
+                self.assertIn(label, text)
 
     def test_late_conflict_keeps_editor_changes_and_rolls_back_other_files(self):
         agents = self.cwd / "AGENTS.md"

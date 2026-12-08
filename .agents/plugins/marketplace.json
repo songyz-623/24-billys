@@ -1,14 +1,14 @@
 {
   "name": "billy-local",
   "interface": {
-    "displayName": "24 Billys 本地插件"
+    "displayName": "24 Billys 插件"
   },
   "plugins": [
     {
       "name": "24-billys",
       "source": {
         "source": "local",
-        "path": "./plugins/24-billys"
+        "path": "./"
       },
       "policy": {
         "installation": "AVAILABLE",

@@ -153,7 +153,7 @@ class RoleSkills(BillyCase):
         Path(trial["output"]).write_text("1")
         self.assertTrue(self.call("skill.trial.finish", id=rid, trial=trial["trial"])["passed"])
         card = self.call("role.show", id=rid)
-        self.assertNotIn("报价", Path(card["path"]).read_text())
+        self.assertNotIn("check-quote", Path(card["path"]).read_text())
         self.assertNotIn(trial["trial"], Path(card["path"]).read_text())
         self.assertNotIn("skill-data/", Path(card["path"]).read_text())
         self.assertEqual([s["name"] for s in card["skills"]], ["check-quote"])

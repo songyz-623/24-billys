@@ -1,70 +1,113 @@
-# 24 Billys
+# 24 Billys (v2)
 
-「24」来自《24个比利》。你的 AI 助手从主人格「比利」开始，可以在工作中形成新的职能角色，也可以由你直接指定。角色可以多于 24 个。
+灵感来自《24个比利》的项目级多角色 Agent 管理插件：**零外部服务、零第三方依赖（纯 Python 3.9+ 标准库 + 单文件 SQLite）**，支持所有主流 AI Coding Agent 应用与独立 CLI。
 
-比如，你可以让「销售」复核报价，让「测试」判断一个版本能否发布。每个角色都有自己的 Markdown 角色卡，记录性格、能力和技能。工作经验保存在 SQLite 中，可以留给角色自己，也可以分享给指定的同事。
+你的 AI 助手默认从主人格 **「比利（Billy）」** 启动，根据项目任务**自动分析唤醒已有角色或提议分裂新角色**（也支持你随时指定、调教、休眠、融合、跨项目带走）。每个角色拥有独立的 Markdown 角色卡（背景、能力、边界、性格、专属技能）、精准隔离的总结性记忆与结构化交接单，并在支持 Subagent 的宿主中以**全新干净上下文**执行，彻底告别上下文污染。
 
-## 给已有项目安装
+---
 
-在 macOS 或 Linux 上准备 Python 3.9 或更高版本。将本仓库克隆到本地，在仓库根目录运行安装器，把参数换成要使用比利的项目目录。
+## 核心特性
+
+* **极轻量化 & 健壮**：纯 Python 标准库 + SQLite WAL + FTS5，无 MCP 服务、无向量库守护进程、无额外 API Key；所有文件改写均支持原子替换、跨平台文件锁与崩溃恢复。
+* **同一项目跨宿主共享**：你在 **Antigravity、Claude Code、Codex、OpenCode、Trae、Hermes、Kimi、Cursor、Gemini CLI、Copilot 或独立终端 CLI** 之间切换开发同一个项目，面对的是**同一支 `.billy/` 角色团队、同一份记忆库与交接单**（仅记录来源宿主与真实对话 ID 用于溯源）。
+* **真上下文隔离 + 交接单**：三步极简工作流 `route` → `brief`（按 Token 预算装包派发给 Subagent）→ `finish`（一键写入结构化交接单、总结记忆与对话 ID）。
+* **可进化的总结性记忆**：不存冗长对话原文，只存精炼总结 + 宿主对话 ID 指针；支持私有 / 指定同事共享 / 全局公开三层权限、`BILLY_READER` 硬隔离、多词加权排序、旧记忆替代链（`supersede`）、定期压缩（`consolidate`）以及“这段别记”事务级回滚。
+* **循证性格演化**：角色在真实分歧与让步中形成决策记忆，并基于真实证据通过 `role.reflect` 长出自己的判断品味。
+* **技能外购 + 自生成闭环**：自动扫描全主流宿主已安装技能；支持外部开源技能许可证校验与双轨试用验收；更支持角色在项目内**自生成专属 Skill**（`skill draft` 草稿 → 用户确认 → `skill promote` 转正并绑定）。
+
+---
+
+## 快速安装（任选一种公共方式）
+
+环境要求：macOS / Linux / Windows，Python 3.9+（无需 `pip install`、无外部服务）。
+
+### 方式 1：公共 Skill 一键安装（推荐，支持 Antigravity / Claude Code / Codex / OpenCode / Cursor / Trae / Kimi / Hermes 等）
+```sh
+npx skills add songyz-623/24-billys
+```
+> 仓库采用标准的单目录自包含结构（`skills/24-billys/` 内置 `SKILL.md` + `references/` + 全部零依赖 `scripts/`），拉取后无需额外配置即可直接运行。
+
+### 方式 2：Claude Code / Codex 插件市场安装（含会话 Hooks）
+* **Claude Code**：
+  ```sh
+  claude plugin marketplace add songyz-623/24-billys
+  claude plugin install 24-billys
+  ```
+* **OpenAI Codex**：
+  ```sh
+  codex plugin marketplace add songyz-623/24-billys
+  codex plugin add 24-billys@billy-local
+  ```
+
+### 方式 3：通过 `install.py` 给项目 / 本机全局 / 独立 CLI 一键部署
+```sh
+# 克隆后给指定项目安装（默认覆盖 Antigravity/Claude Code/Codex/OpenCode/Trae/Kimi/Gemini，--agents all 覆盖全部）
+python3 install.py --project "/path/to/your-project" --agents all
+
+# 同时安装到本机所有主流 Agent 的全局 Skill 目录 + 安装独立命令行 ~/.local/bin/billy
+python3 install.py --global-hosts all --install-cli
+```
+> 若项目已有旧版 v1 数据（`.billy/skills/24-billys/` 或 `.billy/hosts/*`），安装与 `init` 会自动无损迁移进统一的 `.billy/billy.db` 和 `.billy/roles/`。
+
+---
+
+## 日常使用速览（CLI & Agent 通用）
 
 ```sh
-python3 install.py --project "/path/to/your-project"
+# 1. 初始化项目（默认分裂模式为 ask：先提议、确认后再建）
+billy init --split-mode ask
+
+# 2. 路由分析：看看该唤醒谁或是否需要分裂新角色
+billy route --task "重构登录页的视觉布局和配色体系"
+
+# 3. 创建（分裂）一个带职责边界与性格的角色
+billy persona create "设计师" \
+  --do "负责交互视觉、组件排版与设计规范" \
+  --dont "不直接修改后端接口或数据库结构" \
+  --personality "偏克制极简，重视信息层级，反感花哨装饰"
+
+# 4. 为角色组装干净、控预算的 Subagent 聚光灯简报
+billy brief 设计师 --task "设计新的登录页视觉稿"
+
+# 5. 角色退场收尾：交接给下一棒 + 沉淀总结记忆 + 记录来源对话 ID
+billy finish 设计师 \
+  --task "登录页视觉稿" \
+  --outcome "已完成极简双栏布局与色板规范" \
+  --to 前端 \
+  --deliverable "docs/login-design.md" \
+  --next-action "按规范实现响应式表单组件" \
+  --remember "用户明确偏好浅灰中性色，反感大面积紫色渐变" \
+  --sid "conv_real_id_123"
+
+# 6. 角色自生成项目专属 Skill（草稿 -> 转正并绑定）
+billy skill draft design-audit \
+  --description "检查页面间距、对比度与组件一致性" \
+  --body "# Design Audit\n1. 检查字号层级\n2. 检查按钮对比度" \
+  --by 设计师
+billy skill promote design-audit --bind 设计师
+
+# 7. 人格融合 & 跨项目带走成熟角色
+billy persona merge UI工程师 设计师
+billy persona export 设计师
+# 在新项目中召回老搭档：
+billy persona import 设计师
+
+# 8. 生成项目团队可视化看板
+billy dashboard --out-html .billy/dashboard.html
 ```
 
-默认覆盖 Codex、OpenCode、Claude Code 和 Gemini CLI。安装器分别维护 `AGENTS.md`、`CLAUDE.md`、`GEMINI.md` 中带有 `24-billys` 标记的段落，并将运行所需的脚本和指引放入项目的 `.billy/runtime/`。已有的项目说明会保留。只用 Claude Code 时可以指定以下参数。
+---
 
-```sh
-python3 install.py --project "/path/to/your-project" --agents claude-code
-```
-
-在目标项目里新开聊天。应用读取项目指令后，以「比利」接手，首次运行时初始化自己的项目库。可以直接说「给这个日历做一个可点击的原型」：需要独立角色时，应该创建或复用「设计师」，把「交互原型」记为产出。能力足够的角色可以直接完成工作。
-
-各宿主独立保存自己的角色、记忆与会话关联。需要同时给 Cursor 或 GitHub Copilot 安装时，可用 `--agents cursor copilot` 追加对应入口。更新源码后，对同一项目重复运行安装器即可。宿主支持情况见[兼容性说明](docs/compatibility.md)。
-
-## 安装 Codex 插件
-
-需要 Codex 原生技能选择器和会话 Hooks 时，在 `24-billys` 仓库根目录运行以下命令。
-
-```sh
-codex plugin marketplace add .
-codex plugin add 24-billys@billy-local
-```
-
-在 Codex 的技能列表选择 `24-billys`，或者在聊天里输入 `$24-billys:24-billys 在这个项目启用比利，创建一个销售`。其他 Agent 应用的接入进度见[兼容性说明](docs/compatibility.md)。
-
-从 0.3.0 升级时，装好新版后运行 `codex plugin remove billy@billy-local` 以移除旧入口。下次在已启用的项目中使用时，角色卡和记忆库会一起迁入 `skills/24-billys/`。
-
-## 项目目录
+## 项目数据目录（`.billy/`）
 
 ```text
-24-billys/
-├── install.py                         # 为目标项目安装 Agent 指令与本地运行工具
-├── .agents/plugins/marketplace.json    # 本地插件市场清单，指向 plugins/24-billys/
-├── plugins/24-billys/
-│   ├── .codex-plugin/plugin.json       # 插件名称、版本、skill 和 hooks 入口
-│   ├── skills/24-billys/
-│   │   ├── SKILL.md                    # 比利如何选角色、积累经验和按需学习技能
-│   │   └── references/commands.md      # 本地命令及参数
-│   ├── hooks/                          # Codex 会话事件配置与处理脚本
-│   └── scripts/                        # Python 实现，统一入口为 billy_cli.py
-├── docs/
-│   ├── compatibility.md               # 各 Agent 应用的支持情况
-│   └── superpowers/
-│       ├── specs/                      # 功能设计
-│       └── plans/                      # 实施计划
-└── tests/                              # 角色、记忆、技能和插件集成测试
+.billy/
+├── billy.db                 # 统一 SQLite 数据库（WAL + FTS5：记忆、交接单、会话溯源、演化日志）
+├── config.json              # 项目配置（split_mode: ask|auto, style, brief_budget_tokens）
+├── roles/                   # 人类可读可手改的 Markdown 角色卡（比利.md、设计师.md...）
+├── skills/                  # 项目角色自生成的专属 Skill（_drafts/ 放待转正草稿）
+├── skill-data/              # 外部获取并锁定哈希的开源 Skill 快照与试用记录
+└── runtime/                 # 零依赖本地运行时脚本与 SKILL.md
 ```
 
-开发时，角色卡的读写见 [roles.py](plugins/24-billys/scripts/roles.py)，SQLite 表结构见 [store.py](plugins/24-billys/scripts/store.py)，记忆的检索和共享见 [memory.py](plugins/24-billys/scripts/memory.py)。
-
-### 角色和记忆存在哪里？
-
-在目标项目中，Codex 的数据位于 `.billy/skills/24-billys/`，其他宿主的数据位于 `.billy/hosts/<宿主>/skills/24-billys/`。全局模式默认为 `~/.local/share/billy/<宿主>/skills/24-billys/`。可以在各自的数据目录中找到以下内容。
-
-| 路径 | 用途 |
-|---|---|
-| `SKILL.md` | 当前工作范围的行为指引，可以补充自己的偏好。 |
-| `roles/` | 每个角色一份 Markdown 文件。例如，创建「销售」后，可打开 `roles/销售.md` 查看它的背景、能力和性格。 |
-| `memory.sqlite3` | 保存提炼的经验、共享权限、会话摘要和角色分工。对话原文保存在宿主应用中。 |
-| `skill-data/` | 按需创建，按项目保存搜索到的候选技能、已获取的技能包和角色的试用记录。 |
+各宿主适配详情见 [docs/compatibility.md](docs/compatibility.md)，完整命令参数见 [skills/24-billys/references/commands.md](skills/24-billys/references/commands.md)。

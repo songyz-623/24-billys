@@ -1,0 +1,10 @@
+{
+  "name": "24-billys",
+  "version": "2.0.0",
+  "description": "Zero-dependency project-level multi-persona AI team: dynamic role splitting, Subagent context isolation & handoffs, SQLite summary memory, and self-generated skills.",
+  "license": "MIT",
+  "skills": [
+    "./skills/24-billys"
+  ],
+  "hooks": "./hooks/hooks.json"
+}

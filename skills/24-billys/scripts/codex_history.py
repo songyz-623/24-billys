@@ -17,7 +17,8 @@ class HostUnavailable(Exception):
 
 @contextmanager
 def host(host_id=None):
-    if scope.host_id(host_id) != "codex":
+    resolved = scope.host_id(host_id)
+    if resolved not in ("codex", "cli"):
         raise HostUnavailable
     try:
         process = subprocess.Popen(["codex", "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,

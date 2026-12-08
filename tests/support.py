@@ -7,7 +7,24 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN = ROOT / "plugins/24-billys"
+PLUGIN = ROOT / "skills/24-billys"
+HOOKS = ROOT / "hooks"
+
+HOST_ENV_KEYS = (
+    "BILLY_HOST",
+    "ANTIGRAVITY_CONVERSATION_ID",
+    "ANTIGRAVITY_HOME",
+    "CLAUDECODE",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CODEX_THREAD_ID",
+    "CODEX_CI",
+    "OPENCODE",
+    "TRAE_IDE",
+    "HERMES_HOME",
+    "KIMI_CODE",
+    "CURSOR_TRACE_ID",
+    "GEMINI_CLI",
+)
 
 
 class BillyCase(unittest.TestCase):
@@ -17,13 +34,24 @@ class BillyCase(unittest.TestCase):
         self.temp = Path(temp.name).resolve()
         self.cwd = self.temp / "project A"
         self.cwd.mkdir()
-        self.env = dict(os.environ, HOME=str(self.temp), BILLY_HOME=str(self.temp / "data"),
-                        PYTHONDONTWRITEBYTECODE="1")
+        clean_env = {k: v for k, v in os.environ.items() if k not in HOST_ENV_KEYS}
+        self.env = dict(
+            clean_env,
+            HOME=str(self.temp),
+            BILLY_HOME=str(self.temp / "data"),
+            PYTHONDONTWRITEBYTECODE="1",
+        )
         self.plugin = PLUGIN
 
     def process(self, path, args, payload):
-        return subprocess.run([sys.executable, str(path), *args], input=json.dumps(payload),
-                              text=True, capture_output=True, cwd=self.cwd, env=self.env)
+        return subprocess.run(
+            [sys.executable, str(path), *args],
+            input=json.dumps(payload),
+            text=True,
+            capture_output=True,
+            cwd=self.cwd,
+            env=self.env,
+        )
 
     def call(self, op, **payload):
         p = self.process(self.plugin / "scripts/billy_cli.py", [op], payload)

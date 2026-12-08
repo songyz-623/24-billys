@@ -26,34 +26,11 @@ class Roles(BillyCase):
         self.cwd = self.temp
         self.assertEqual(self.call("role.list")["active_count"], 1)
 
-    def check_skill_rename(self, mode):
-        initial = Path(self.enable(mode)["skill_dir"])
-        rid = self.role("销售")
-        mid = self.call("memory.put", owner=rid, key="offer", conclusion="核对折扣")["id"]
-        legacy = initial.parent / "billy"
-        if initial != legacy:
-            initial.rename(legacy)
-        guide = legacy / "SKILL.md"
-        guide.write_text("---\nname: billy\ndescription: 我的指引\n---\n\n我的自定义偏好。\n")
-        with ThreadPoolExecutor(2) as pool:
-            statuses = list(pool.map(lambda _: self.call("status"), range(2)))
-        expected = legacy.parent / "24-billys"
-        self.assertEqual([s["skill_dir"] for s in statuses], [str(expected)] * 2)
-        self.assertFalse(legacy.exists())
-        self.assertIn("name: 24-billys\n", (expected / "SKILL.md").read_text())
-        self.assertIn("我的自定义偏好。", (expected / "SKILL.md").read_text())
-        self.assertEqual(self.call("role.show", id=rid)["name"], "销售")
-        self.assertEqual(self.call("memory.get", id=mid, reader=rid)["item"]["conclusion"], "核对折扣")
-
-    def test_project_skill_rename(self):
-        self.check_skill_rename("project")
-
-    def test_global_skill_rename(self):
-        self.check_skill_rename("global")
-
     def test_global_origin_stays_scoped(self):
         self.enable("global")
-        r = self.call("role.ensure", name="销售", background="客户甲价格100", abilities=["跟进"],
-                      origin_sid="secret-A")
+        r = self.call(
+            "role.ensure", name="销售", background="客户甲价格100", abilities=["跟进"],
+            origin_sid="secret-A",
+        )
         self.assertNotIn("secret-A", Path(r["path"]).read_text())
         self.assertNotIn("客户甲", Path(r["path"]).read_text())

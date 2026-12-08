@@ -22,7 +22,7 @@ class Lifecycle(BillyCase):
         original = (work / "roles/测试.md").read_text()
         self.assertTrue(self.call("role.delete", id=owner, keep_shared=[shared])["deleted"])
         (work / "roles/测试.md").write_text(original)
-        with sqlite3.connect(work / "memory.sqlite3") as db:
+        with sqlite3.connect(work / "billy.db") as db:
             db.execute("INSERT INTO file_cleanup(kind,target) VALUES('role',?)", (owner,))
         new_id = self.role("测试")
         self.assertNotEqual(new_id, owner)
