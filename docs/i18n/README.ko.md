@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="../../assets/banner.jpg" alt="24 Billys Banner" width="100%" />
+
 # 24 Billys
 
 **모든 AI 코딩 에이전트를 컨텍스트가 완벽히 격리된 자율 진화형 전문가 팀으로 — 외부 서버 없음, 의존성 제로, 추가 API 키 없음.**

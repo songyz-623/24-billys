@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="../../assets/banner.jpg" alt="24 Billys · 24個比利" width="100%" />
+
 # 24 Billys · 24個比利
 
 **將任意 AI Coding Agent 升級為可持續進化、上下文嚴格隔離的多角色專家團隊——零外部服務、零第三方依賴、零額外 API Key。**

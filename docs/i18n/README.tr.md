@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="../../assets/banner.jpg" alt="24 Billys Banner" width="100%" />
+
 # 24 Billys
 
 **Herhangi bir yapay zekâ kodlama ajanını kendi kendini geliştiren, bağlamı izole edilmiş bir uzman ekibine dönüştürün — harici sunucu yok, bağımlılık yok, ek API anahtarı yok.**

@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="../../assets/banner.jpg" alt="24 Billys Banner" width="100%" />
+
 # 24 Billys
 
 **あらゆる AI コーディングエージェントを、コンテキストが分離された自律進化型の専門家チームへ——外部サーバー不要・依存ゼロ・追加 API キー不要。**

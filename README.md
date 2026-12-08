@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="./assets/banner.jpg" alt="24 Billys — Context-Isolated Multi-Persona AI Agent Team" width="100%" />
+
 # 24 Billys
 
 **Turn any AI coding agent into a self-evolving, context-isolated team of specialists — with zero servers, zero dependencies, and zero extra API keys.**

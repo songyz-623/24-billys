@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="../../assets/banner.jpg" alt="24 Billys Banner" width="100%" />
+
 # 24 Billys
 
 **Biến mọi AI Coding Agent thành một đội ngũ chuyên gia tự tiến hóa với ngữ cảnh tách biệt hoàn toàn — không máy chủ ngoài, không thư viện phụ thuộc, không tốn thêm API key.**

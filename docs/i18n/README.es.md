@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="../../assets/banner.jpg" alt="24 Billys Banner" width="100%" />
+
 # 24 Billys
 
 **Convierte cualquier agente de programación con IA en un equipo de especialistas autoevolutivo y con contexto aislado — sin servidores externos, sin dependencias y sin claves API adicionales.**
