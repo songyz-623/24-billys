@@ -7,22 +7,23 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB.svg)](https://www.python.org/)
 [![Dependencies: Zero](https://img.shields.io/badge/Dependencies-Zero%20(Stdlib%20%2B%20SQLite)-2ea44f.svg)](#why-24-billys)
-[![Works With](https://img.shields.io/badge/Agents-Antigravity%20%7C%20Claude%20%7C%20Codex%20%7C%20Cursor%20%7C%20Trae%20%7C%20OpenCode%20%7C%20Kimi%20%7C%20Hermes-6f42c1.svg)](docs/compatibility.md)
+[![Tests: 56 Passing](https://img.shields.io/badge/Tests-56%20Passing-2ea44f.svg)](#compatibility--testing)
+[![Agents](https://img.shields.io/badge/Agents-Antigravity%20%7C%20Claude%20%7C%20Codex%20%7C%20Cursor%20%7C%20Trae%20%7C%20OpenCode%20%7C%20Kimi%20%7C%20Hermes-6f42c1.svg)](docs/compatibility.md)
 
-**English** · [简体中文](./README.zh-CN.md) · [日本語](./README.ja.md)
+**English** | [简体中文](./docs/i18n/README.zh-CN.md) | [繁體中文](./docs/i18n/README.zh-TW.md) | [日本語](./docs/i18n/README.ja.md) | [한국어](./docs/i18n/README.ko.md) | [Español](./docs/i18n/README.es.md) | [Türkçe](./docs/i18n/README.tr.md) | [Русский](./docs/i18n/README.ru.md) | [Tiếng Việt](./docs/i18n/README.vi.md)
 
 </div>
 
 ---
 
-Inspired by *The Minds of Billy Milligan*, **24 Billys** gives every project a default orchestrator persona — **Billy** — who dynamically splits specialist personas (Designer, Product Manager, Architect, Backend, QA, Sales/Growth, Security Auditor, or any custom profession) as real work demands, puts each specialist into **"The Spot"** inside an **isolated Subagent context**, and coordinates them through **structured handoffs, ranked summary memory, and self-generated skills**.
+Inspired by *The Minds of Billy Milligan*, **24 Billys** gives every project a default orchestrator persona — **Billy** — who dynamically splits specialist personas (Designer, Product Manager, Architect, Backend, QA, Sales/Growth, Security Auditor, or any custom profession) as real work demands, places each specialist into **"The Spot"** inside an **isolated Subagent context**, and coordinates them through **structured handoffs, ranked summary memory, and self-generated skills**.
 
 > **Stop cramming UI aesthetics, database migrations, QA checklists, and growth copy into one polluted chat window.**
 > One project. One evolving team. Clean context for every specialist. Works across every major AI coding agent.
 
 ---
 
-## Quick Install & Update
+## 30-Second Quick Start
 
 **Requirements:** macOS / Linux / Windows with **Python 3.9+** (zero `pip install`, zero Docker, zero MCP servers, zero extra LLM API keys).
 
@@ -30,7 +31,7 @@ Inspired by *The Minds of Billy Milligan*, **24 Billys** gives every project a d
 Works out-of-the-box with **Google Antigravity, Claude Code, OpenAI Codex, OpenCode, Cursor, Trae, Kimi Code CLI, Hermes Agent, Gemini CLI**, and more:
 
 ```sh
-# Install into your project (or add -g for global install)
+# Install into your project (add -g for global install)
 npx skills add songyz-623/24-billys
 
 # Inspect available skills before installing
@@ -60,7 +61,7 @@ npx skills remove 24-billys
   ```
 
 ### 3. Project Installer & Standalone CLI (`install.py`)
-Ideal if you want persistent host rules (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.trae/rules/`, `.cursor/rules/`, `.github/copilot-instructions.md`) plus a global `billy` terminal command:
+For persistent host instruction blocks (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.trae/rules/`, `.cursor/rules/`, `.github/copilot-instructions.md`) plus a standalone `billy` CLI:
 
 ```sh
 git clone https://github.com/songyz-623/24-billys.git
@@ -68,9 +69,6 @@ cd 24-billys
 
 # Install for all supported agents in a target project (re-run anytime to upgrade safely)
 python3 install.py --project "/path/to/your-project" --agents all
-
-# Install only selected agents
-python3 install.py --project "/path/to/your-project" --agents antigravity claude-code trae kimi
 
 # Install self-contained global skills across all hosts + standalone CLI (~/.local/bin/billy)
 python3 install.py --global-hosts all --install-cli
@@ -97,7 +95,7 @@ flowchart TD
 
 ### Real-World Example
 1. You say: *"Build a calendar reminder app — give me a clean design and interactive prototype."*
-2. **Billy** runs `route`, proposes splitting a **Designer** (with explicit `Do` / `Don't` boundaries, background, abilities, and taste), briefs it cleanly, and dispatches an isolated Subagent.
+2. **Billy** runs `route`, proposes splitting a **Designer** (with background, abilities, explicit `Do`/`Don't` boundaries, and taste), briefs it cleanly, and dispatches an isolated Subagent.
 3. Mid-flight, you say: *"Bring in a growth-minded Sales genius early so they understand the product from day one."*
 4. **Billy** splits **Sales**, prepares **parallel Spotlight Briefs** for both **Designer** and **Sales**, and runs them concurrently in separate contexts — Designer stays laser-focused on UX without marketing noise; Sales reads the design doc and challenges positioning without CSS clutter.
 5. Each persona exits with `billy finish`, writing a structured **Handoff Packet** and distilled **Summary Memories** tagged with the real host conversation ID.
@@ -121,70 +119,72 @@ flowchart TD
 
 ## Key Highlights
 
-* **Human-Readable Cards + Rock-Solid Database** — Every persona lives as an editable Markdown file in `.billy/roles/<Role>.md` (Background, Abilities, Do/Don't Boundaries, Bound Skills, Personality), while memories, handoffs, session traces, and audit events live in `.billy/billy.db` (SQLite WAL + FTS5).
+* **Human-Readable Cards + Rock-Solid Database** — Every persona lives as an editable Markdown file in `.billy/roles/<Role>.md`, while memories, handoffs, session traces, and audit events live in `.billy/billy.db` (SQLite WAL + FTS5).
 * **Cross-Host Shared Project Brain** — Switch between Antigravity in the morning, Claude Code at noon, and Trae or Cursor at night on the same repository: every agent shares the **exact same Billy team, memories, and handoffs**, tagging only provenance `(host, session_id)`.
-* **Occupation Naming Guard** — Prevents LLMs from fragmenting your team with throwaway task-named personas like `"Generate Prototype"` or `"Quarterly Report"`; maps cleanly to durable professions while supporting custom titles and ID-preserving `rename`.
+* **Occupation Naming Guard** — Prevents LLMs from creating throwaway task-named personas like `"Generate Prototype"` or `"Quarterly Report"`; maps cleanly to durable professions while supporting custom titles and ID-preserving `rename`.
 * **Persona Fusion & Cross-Project Portability** — Fuse overlapping specialists with `persona merge` (zero memory loss), or `persona export` a battle-tested specialist (carrying only `portable` taste/method memories — zero project secrets!) and `persona import` them into your next repo.
 * **Self-Generated Project Skills** — When a specialist discovers a repeatable project workflow, they draft a standard `SKILL.md` (`skill draft`), let you review, and `skill promote` it straight into `.billy/skills/` bound to their role.
 * **Built-In Visual Team Dashboard** — Run `billy dashboard --out-html .billy/dashboard.html` to generate a standalone, zero-dependency HTML board showing all persona cards, memory stats, skill drafts, and handoff timelines.
-* **Non-Destructive v1 Migration** — Existing `24-billys` v1 users automatically migrate old `.billy/skills/24-billys/` and `.billy/hosts/*` data into the unified v2 database on `init` or `install.py`.
+* **Non-Destructive v1 Migration** — Existing v1 users automatically migrate old `.billy/skills/24-billys/` and `.billy/hosts/*` data into the unified v2 database on `init` or `install.py`.
 
 ---
 
 ## Complete Command Reference
 
-All commands work via **`billy <command>`** (when CLI is installed), **`python3 skills/24-billys/scripts/billy_cli.py <command>`**, or **`python3 .billy/runtime/scripts/billy_cli.py <command>`**.
+All commands work via **`billy <command>`**, **`python3 skills/24-billys/scripts/billy_cli.py <command>`**, or **`python3 .billy/runtime/scripts/billy_cli.py <command>`**. Pass **`--json`** anywhere for JSON output; role arguments accept either a **role name** or **role ID** (`role_...`). Full JSON-stdin schema: [skills/24-billys/references/commands.md](skills/24-billys/references/commands.md).
 
-* Pass **`--json`** anywhere (before or after subcommands) for machine-readable JSON output.
-* Role arguments accept either a **role name** (e.g. `Designer` / `设计师`) or a **stable role ID** (`role_...`).
-* **Dual-Mode Protocol:** In addition to ergonomic CLI flags below, every atomic operation also accepts JSON via `stdin` (e.g. `printf '{"occupation":"Designer"}' | python3 billy_cli.py role.ensure`). See [skills/24-billys/references/commands.md](skills/24-billys/references/commands.md) for the full JSON schema.
-
-### 1. Project Setup, Routing & Core 3-Step Loop
-
+### Core Workflow
 | Command | Description |
 | :--- | :--- |
-| `billy init [--mode project\|global] [--split-mode ask\|auto] [--style pragmatic\|balanced\|immersive] [--no-migrate]` | Initialize `.billy/` in the current project (auto-migrates v1 data unless `--no-migrate`) |
-| `billy status` | Show project path, active/dormant role counts, memories, pending handoffs, skill drafts, and FTS mode |
+| `billy init [--mode project\|global] [--split-mode ask\|auto] [--style pragmatic\|balanced\|immersive] [--no-migrate]` | Initialize `.billy/` in the current project (auto-migrates v1 data) |
+| `billy status` | Show project summary, role counts, active memories, pending handoffs, skill drafts, and FTS mode |
 | `billy config [--split-mode ask\|auto] [--style ...] [--budget 2500] [--max-roles 24]` | Inspect or update `.billy/config.json` |
 | `billy route --task "<task>"` | Zero-LLM-cost local routing: scores existing roles, checks pending handoffs, and suggests summoning or splitting |
 | `billy brief <role> --task "<task>" [--handoff <id>] [--budget 2500]` | Assemble a clean, token-budgeted 6-part Subagent Briefing Packet with strict private-memory isolation |
 | `billy finish <role> --task "<task>" --outcome "<summary>" [--to <next_role>] [--deliverable "..."] [--decision "..."] [--risk "..."] [--next-action "..."] [--remember "..."] [--remember-shared "..."] [--learn "..."] [--complete-handoff <id>] [--sid "<conv_id>"] [--turn "<turn_id>"]` | Atomic exit: closes incoming handoff, emits next handoff, persists distilled private/shared memories, learns new methods, and records host session provenance |
-| `billy dashboard [--out-md <path>] [--out-html <path>]` | Render project team overview to terminal, Markdown, or standalone HTML dashboard |
+| `billy dashboard [--out-md <path>] [--out-html <path>]` | Export team overview to terminal, Markdown, or standalone HTML board |
 | `billy migrate-v1` | Manually trigger non-destructive migration from legacy v1 `.billy/` directories |
 
-### 2. Persona Lifecycle (`persona`)
+<details>
+<summary><strong>Persona Lifecycle Commands (<code>billy persona ...</code> — 13 commands)</strong></summary>
 
 | Command | Description |
 | :--- | :--- |
 | `billy persona list` | List all active and dormant roles with bound skills |
 | `billy persona show <role>` | Inspect full persona card (background, abilities, boundaries, personality, bound skills) |
 | `billy persona create <occupation> [--background "..."] [--ability "..."] [--do "..."] [--dont "..."] [--personality "..."] [--trigger "..."] [--model-hint inherit\|fast\|strong] [--origin-sid "..."]` | Create or reuse a durable profession role (auto-populates sensible background/abilities if omitted) |
-| `billy persona edit <role> [--background "..."] [--do "..."] [--dont "..."] [--trigger "..."] [--model-hint ...]` | Tune a persona's background, Do/Don't boundaries, triggers, or model hint |
+| `billy persona edit <role> [--background "..."] [--do "..."] [--dont "..."] [--trigger "..."] [--model-hint ...]` | Tune background, Do/Don't boundaries, triggers, or model hint |
 | `billy persona personality <role> "<text>"` | Directly update a persona's personality/working taste |
-| `billy persona rename <role> <new_occupation>` | Rename a role's profession while preserving stable ID, memories, skills, and history |
-| `billy persona learn <role> "<method>" [--sid "..."]` | Append a reusable working method to the persona's card |
-| `billy persona sleep <role>` / `billy persona wake <role>` | Put a persona into dormancy (keeps all memory, pauses auto-routing) or wake it back up |
-| `billy persona merge <source_role> <target_role>` | **Persona Fusion:** merge abilities, triggers, skills, memories, grants, handoffs, and history into target |
+| `billy persona rename <role> <new_occupation>` | Rename profession while preserving stable ID, memories, skills, and history |
+| `billy persona learn <role> "<method>" [--sid "..."]` | Append a reusable working method to the persona card |
+| `billy persona sleep <role>` / `billy persona wake <role>` | Put a persona into dormancy or wake it back up |
+| `billy persona merge <source_role> <target_role>` | Fuse overlapping personas: migrate abilities, triggers, skills, memories, grants, handoffs, and history |
 | `billy persona delete-preview <role>` | Preview private memory count and shared memory IDs before deletion |
 | `billy persona delete <role> [--keep-shared <mem_id>]` | Safely delete a role while optionally transferring selected shared memories to Billy |
-| `billy persona export <role> [--dest <path>]` | Export a mature persona + `portable` preference memories to `~/.billy/library/` (excludes project secrets) |
-| `billy persona import <name_or_path> [--as <occupation>]` | Import a saved persona bundle from `~/.billy/library/` into the current project |
+| `billy persona export <role> [--dest <path>]` | Export mature persona + `portable` preference memories to `~/.billy/library/` |
+| `billy persona import <name_or_path> [--as <occupation>]` | Import a saved persona bundle into the current project |
 
-### 3. Summary Memory Management (`memory`)
+</details>
 
-Set `BILLY_READER=<role_id>` to enforce hard CLI-level RBAC isolation during memory reads.
+<details>
+<summary><strong>Summary Memory Commands (<code>billy memory ...</code> — 7 commands)</strong></summary>
+
+Set `BILLY_READER=<role_id>` to enforce hard CLI-level RBAC isolation during reads.
 
 | Command | Description |
 | :--- | :--- |
 | `billy memory add <owner> "<conclusion>" [--conditions "..."] [--tag "..."] [--visibility private\|shared\|public] [--category preference\|decision\|pitfall\|fact\|pattern] [--portability project\|portable] [--importance 1-5] [--sid "..."] [--supersedes <old_id>]` | Store a distilled summary memory with optional session pointer and supersede link |
 | `billy memory search <reader> "<query>" [--limit 10] [--category ...] [--include-inactive]` | Multi-term weighted search (relevance + importance + recency) respecting RBAC visibility |
 | `billy memory list <reader> [--scope all\|private\|shared] [--limit 30]` | List active memories visible to a role |
-| `billy memory share <mem_id> [colleague1 colleague2 ...]` | Grant point-to-point access to a private memory for specific peers (empty revokes back to private) |
+| `billy memory share <mem_id> [colleague1 colleague2 ...]` | Grant point-to-point access to a private memory for specific peers |
 | `billy memory supersede <old_id> <new_id>` | Mark an outdated memory as superseded by a newer one while preserving the evolution chain |
-| `billy memory consolidate <owner> [--replace <id> ... --summary "..." --importance 4]` | Without `--replace`: inspect low-priority candidates; with flags: compact multiple notes into one crisp memory |
-| `billy memory forget <mem_id>` | Permanently delete a memory and cascade-clean any orphaned derived personality traits |
+| `billy memory consolidate <owner> [--replace <id> ... --summary "..." --importance 4]` | Inspect consolidation candidates or compact multiple notes into one crisp memory |
+| `billy memory forget <mem_id>` | Permanently delete a memory and cascade-clean orphaned derived personality traits |
 
-### 4. Handoffs (`handoff`), Skills (`skill`) & Sessions (`session`)
+</details>
+
+<details>
+<summary><strong>Handoffs, Skills & Sessions Commands (<code>handoff</code> / <code>skill</code> / <code>session</code> — 19 commands)</strong></summary>
 
 | Command | Description |
 | :--- | :--- |
@@ -202,6 +202,8 @@ Set `BILLY_READER=<role_id>` to enforce hard CLI-level RBAC isolation during mem
 | `billy session skip <sid> <turn>` | Skip and transactionally roll back a turn ("don't record this") |
 | `billy session show <sid>` | Inspect role actions and memory links recorded in a session |
 | `billy session joint <role1> <role2> ...` | Find sessions where multiple specific roles genuinely collaborated |
+
+</details>
 
 ---
 
@@ -228,6 +230,10 @@ Run the full zero-dependency automated test suite (56 tests):
 python3 -m unittest discover -s tests -v
 ```
 
-## License
+---
 
-[MIT](LICENSE)
+## Contributing & License
+
+Issues, PRs, new host adapters, and translation improvements are warmly welcome! If **24 Billys** keeps your AI coding sessions sharper and cleaner, consider giving the repo a **Star** ⭐.
+
+Licensed under the [MIT License](LICENSE).
