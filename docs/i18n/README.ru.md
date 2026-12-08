@@ -16,7 +16,10 @@
 
 ---
 
-Вдохновлённый историей *«Таинственная история Билли Миллигана»*, **24 Billys** добавляет в каждый проект базового координатора — **Билли (Billy)**. По мере поступления задач он динамически «расщепляет» нужных специалистов (Дизайнер, PM, Архитектор, Backend, QA, Продажи/Рост, Аудитор безопасности или любую пользовательскую роль), выводит нужную роль в **«Пятно» (изолированный контекст субагента)** и связывает команду через **структурированные передачи задач (handoffs), компактную память в SQLite и самогенерируемые навыки (skills)**.
+Вдохновлённый книгой *«Таинственная история Билли Миллигана»*, **24 Billys** добавляет в каждый проект базового координатора — **Билли (Billy)**. По мере поступления задач он динамически «расщепляет» нужных специалистов (Дизайнер, PM, Архитектор, Frontend, Backend, QA, Продажи/Рост, Аудитор безопасности или любую пользовательскую профессию), выводит нужную роль в **«Пятно» (изолированный контекст субагента)** и связывает команду через **структурированные передачи задач (handoffs), компактную память в SQLite и самогенерируемые навыки (skills)**.
+
+> **Хватит смешивать UI-эстетику, миграции БД, чек-листы QA и маркетинговые тексты в одном перегруженном окне чата.**
+> Один проект. Одна растущая команда. Чистый контекст для каждого специалиста. Работает во всех популярных AI-агентах.
 
 ---
 
@@ -24,22 +27,65 @@
 
 **Требования:** macOS / Linux / Windows, **Python 3.9+** (без `pip install`, Docker, MCP-сервера и дополнительных API-ключей).
 
+### 1. Универсальный Agent Skill (Рекомендуется — одна строка для всех агентов)
 ```sh
-# Универсальная установка в одну строку (Antigravity / Claude Code / Codex / OpenCode / Cursor / Trae / Kimi / Hermes)
+# Установить в проект (добавьте -g для глобальной установки)
 npx skills add songyz-623/24-billys
 
-# Безопасное обновление (роли, память и handoffs в .billy/ не затрагиваются)
-npx skills update 24-billys -p      # для проекта
+# Проверить список навыков перед установкой
+npx skills add songyz-623/24-billys --list
+
+# Безопасное обновление (роли, память и handoffs в .billy/ не затрагиваются!)
+npx skills update 24-billys -p      # в проекте
 npx skills update 24-billys -g      # глобально
 
-# Маркетплейсы плагинов (с автоматическими Hooks сессий)
-claude plugin marketplace add songyz-623/24-billys && claude plugin install 24-billys
-codex plugin marketplace add songyz-623/24-billys && codex plugin add 24-billys@billy-local
+# Удаление
+npx skills remove 24-billys
+```
 
-# Установка постоянных правил проекта и автономного CLI (~/.local/bin/billy)
+### 2. Маркетплейсы плагинов (Автоматические Hooks сессий)
+```sh
+# Claude Code
+claude plugin marketplace add songyz-623/24-billys && claude plugin install 24-billys && claude plugin update 24-billys
+
+# OpenAI Codex
+codex plugin marketplace add songyz-623/24-billys && codex plugin add 24-billys@billy-local
+```
+
+### 3. Установщик правил проекта и автономный CLI (`install.py`)
+```sh
+git clone https://github.com/songyz-623/24-billys.git
+cd 24-billys
+
 python3 install.py --project "/path/to/your-project" --agents all
 python3 install.py --global-hosts all --install-cli
 ```
+
+---
+
+## Как это работает (Архитектура «Пятно / The Spot»)
+
+```mermaid
+flowchart TD
+    U[Ваш запрос] --> B["Билли Billy (Маршрутизатор главной сессии)"]
+    B -->|"1. billy route"| CLI["billy CLI (Локальный движок без зависимостей)"]
+    CLI <--> DB[(".billy/billy.db\nSQLite WAL + FTS5")]
+    CLI <--> CARDS[".billy/roles/*.md & .billy/skills/"]
+    B -->|"Мелкая задача"| DIRECT[Билли выполняет сам]
+    B -->|"Профильная задача: billy brief"| SUB["Новый изолированный Субагент ('Пятно')\nКарточка роли + Границы + Навыки\n+ Релевантная память + Входящий Handoff"]
+    SUB -->|"Параллельное или последовательное выполнение"| OUT[Дизайн / Прототип / Код / Тесты / GTM-план]
+    SUB -->|"3. billy finish"| CLI
+    CLI -->|"Атомарный Handoff + Выжимка памяти + ID сессии"| DB
+    SUB -->|"Краткий результат"| B
+    B -->|"Итоговый отчёт / следующая передача"| U
+```
+
+### Реальный сценарий работы
+1. Вы пишете: *«Хочу сделать календарь с напоминаниями — нужен простой дизайн и интерактивный прототип.»*
+2. **Билли** вызывает `route`, предлагает выделить **Дизайнера** (с бэкграундом, навыками, границами `Do`/`Don't` и вкусом) и запускает его в изолированном субагенте.
+3. По ходу дела вы добавляете: *«Подключи с самого старта гения по продажам и росту, чтобы он понимал продукт с первого дня.»*
+4. **Билли** сразу создаёт роль **Продажи**, собирает **параллельные брифы в «Пятно»** для **Дизайнера** и **Продаж** и запускает их одновременно в отдельных контекстах — Дизайнер фокусируется на UX без маркетингового шума, а Продажи разбирают дизайн-документ и готовят позиционирование без CSS-деталей.
+5. Каждый специалист завершает работу через `billy finish`, сохраняя **Handoff-пакет**, **краткие выводы в памяти** и **реальный ID сессии хоста**.
 
 ---
 
@@ -58,14 +104,64 @@ python3 install.py --global-hosts all --install-cli
 
 ---
 
+## Ключевые преимущества
+
+* **Читаемые Markdown-карточки + надёжная SQLite**: Роли редактируются прямо в `.billy/roles/<Роль>.md`, а память, handoffs и трассировка сессий живут в `.billy/billy.db` (WAL + FTS5).
+* **Единый мозг проекта между IDE**: Переключайтесь между Antigravity, Claude Code, Codex, Cursor, Trae, OpenCode, Kimi, Hermes и CLI без потери контекста команды.
+* **Защита названий профессий**: Не позволяет LLM плодить одноразовые роли вроде «Сделать прототип»; поддерживает переименование с сохранением ID.
+* **Слияние и перенос ролей**: `persona merge` без потерь объединяет пересекающиеся роли; `persona export/import` переносит зрелого специалиста (только `portable`-предпочтения, без секретов проекта) в новый репозиторий.
+* **Самогенерация навыков и HTML-дашборд**: `skill draft` → `skill promote` и автономная доска `billy dashboard --out-html .billy/dashboard.html`.
+* **Автоматическая миграция с v1 без потерь**: `init` и `install.py` бережно переносят старые данные v1.
+
+---
+
 ## Полный справочник команд
 
 Все команды поддерживают `--json` и принимают имя роли или ID (`role_...`). Полная JSON-схема: [commands.md](../../skills/24-billys/references/commands.md).
 
-* **Основной цикл**: `billy init`, `billy status`, `billy config`, `billy route --task "..."`, `billy brief <роль> --task "..."`, `billy finish <роль> --task "..." --outcome "..." [--to ...] [--deliverable ...] [--risk ...] [--remember ...] [--sid ...]`, `billy dashboard --out-html .billy/dashboard.html`, `billy migrate-v1`
-* **Управление ролями (`persona`)**: `list` / `show` / `create` / `edit` / `personality` / `rename` / `learn` / `sleep` / `wake` / `merge` / `delete-preview` / `delete` / `export` / `import`
+### Основной цикл
+| Команда | Описание |
+| :--- | :--- |
+| `billy init [--mode project\|global] [--split-mode ask\|auto] [--style pragmatic\|balanced\|immersive] [--no-migrate]` | Инициализирует `.billy/` (автомиграция v1) |
+| `billy status` / `billy config [...]` | Статус команды / изменение настроек проекта |
+| `billy route --task "<задача>"` | Локальная маршрутизация без затрат LLM и предложение ролей |
+| `billy brief <роль> --task "<задача>" [--handoff <id>] [--budget 2500]` | Сборка изолированного 6-секционного брифа для субагента |
+| `billy finish <роль> --task "..." --outcome "..." [--to ...] [--deliverable ...] [--decision ...] [--risk ...] [--next-action ...] [--remember ...] [--remember-shared ...] [--learn ...] [--complete-handoff <id>] [--sid ...] [--turn ...]` | Атомарное завершение: handoff, выжимки памяти и ID сессии |
+| `billy dashboard [--out-md <путь>] [--out-html <путь>]` / `billy migrate-v1` | Экспорт доски команды / ручная миграция v1 |
+
+<details>
+<summary><strong>Управление ролями (<code>billy persona ...</code> — 13 команд)</strong></summary>
+
+* `list` / `show <роль>` / `create <профессия> [--background ...] [--ability ...] [--do ...] [--dont ...] [--personality ...] [--trigger ...] [--model-hint ...] [--origin-sid ...]`
+* `edit <роль> [...]` / `personality <роль> "..."` / `rename <роль> <новая_профессия>` / `learn <роль> "<метод>"`
+* `sleep <роль>` / `wake <роль>` / `merge <источник> <цель>` / `delete-preview <роль>` / `delete <роль> [--keep-shared id]`
+* `export <роль> [--dest ...]` / `import <имя_или_путь> [--as ...]`
+
+</details>
+
+<details>
+<summary><strong>Память, Handoffs, Навыки и Сессии (26 команд)</strong></summary>
+
 * **Память (`memory`)**: `add` / `search` / `list` / `share` / `supersede` / `consolidate` / `forget`
-* **Передачи, навыки и сессии**: `handoff list|show|create|accept|done|cancel`, `skill scan|search|acquire|bind|unbind|draft|drafts|promote`, `session skip|show|joint`
+* **Передачи (`handoff`)**: `list` / `show` / `create` / `accept` / `done` / `cancel`
+* **Навыки (`skill`)**: `scan` / `search` / `acquire` / `bind` / `unbind` / `draft` / `drafts` / `promote`
+* **Сессии (`session`)**: `skip <sid> <turn>` / `show <sid>` / `joint <роль1> <роль2>`
+
+</details>
+
+---
+
+## Структура проекта (`.billy/`)
+
+```text
+.billy/
+├── billy.db                 # Единая БД SQLite (WAL + FTS5: память, handoffs, сессии, события)
+├── config.json              # Настройки проекта
+├── roles/                   # Редактируемые Markdown-карточки ролей
+├── skills/                  # Самогенерируемые навыки проекта (_drafts/ для черновиков)
+├── skill-data/              # SHA256-снимки внешних навыков и результаты проверок
+└── runtime/                 # Автономный локальный раннер от install.py
+```
 
 ---
 

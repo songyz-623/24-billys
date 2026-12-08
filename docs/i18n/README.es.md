@@ -16,7 +16,10 @@
 
 ---
 
-Inspirado en *Las veinticuatro caras de Billy Milligan*, **24 Billys** asigna a cada proyecto un orquestador predeterminado — **Billy** — que divide dinámicamente roles especializados (Diseñador, PM, Arquitecto, Backend, QA, Ventas/Growth, Auditor de Seguridad o cualquier profesión personalizada) según lo exija el trabajo real, coloca a cada especialista en **"El Foco" (The Spot)** dentro de un **Subagente con contexto aislado** y los coordina mediante **traspasos estructurados (handoffs), memoria resumida en SQLite y habilidades autogeneradas**.
+Inspirado en *Las veinticuatro caras de Billy Milligan*, **24 Billys** asigna a cada proyecto un orquestador predeterminado — **Billy** — que divide dinámicamente roles especializados (Diseñador, PM, Arquitecto, Frontend, Backend, QA, Ventas/Growth, Auditor de Seguridad o cualquier profesión personalizada) según lo exija el trabajo real, coloca a cada especialista en **"El Foco" (The Spot)** dentro de un **Subagente con contexto aislado** y los coordina mediante **traspasos estructurados (handoffs), memoria resumida en SQLite y habilidades autogeneradas**.
+
+> **Deja de mezclar estética UI, migraciones de base de datos, listas de QA y textos comerciales en un único chat contaminado.**
+> Un proyecto. Un equipo que evoluciona. Contexto limpio para cada especialista. Compatible con los principales agentes de IA.
 
 ---
 
@@ -24,22 +27,65 @@ Inspirado en *Las veinticuatro caras de Billy Milligan*, **24 Billys** asigna a 
 
 **Requisitos:** macOS / Linux / Windows con **Python 3.9+** (sin `pip install`, sin Docker, sin servidor MCP y sin claves API extra).
 
+### 1. Skill Universal (Recomendado — Una Línea para Todos los Agentes)
 ```sh
-# Instalación universal en una sola línea (Antigravity / Claude Code / Codex / OpenCode / Cursor / Trae / Kimi / Hermes)
+# Instalar en tu proyecto (añade -g para instalación global)
 npx skills add songyz-623/24-billys
 
-# Actualización segura (nunca sobrescribe roles, memorias ni handoffs en .billy/)
+# Listar skills disponibles antes de instalar
+npx skills add songyz-623/24-billys --list
+
+# Actualizar sin perder datos (nunca toca roles, memorias ni handoffs en .billy/)
 npx skills update 24-billys -p      # ámbito de proyecto
 npx skills update 24-billys -g      # ámbito global
 
-# Marketplaces nativos (con Hooks automáticos de sesión)
-claude plugin marketplace add songyz-623/24-billys && claude plugin install 24-billys
-codex plugin marketplace add songyz-623/24-billys && codex plugin add 24-billys@billy-local
+# Desinstalar
+npx skills remove 24-billys
+```
 
-# Instalador de reglas persistentes y CLI independiente (~/.local/bin/billy)
+### 2. Marketplaces Nativos (Incluye Hooks Automáticos de Sesión)
+```sh
+# Claude Code
+claude plugin marketplace add songyz-623/24-billys && claude plugin install 24-billys && claude plugin update 24-billys
+
+# OpenAI Codex
+codex plugin marketplace add songyz-623/24-billys && codex plugin add 24-billys@billy-local
+```
+
+### 3. Instalador de Proyecto y CLI Independiente (`install.py`)
+```sh
+git clone https://github.com/songyz-623/24-billys.git
+cd 24-billys
+
 python3 install.py --project "/path/to/your-project" --agents all
 python3 install.py --global-hosts all --install-cli
 ```
+
+---
+
+## Cómo Funciona (Arquitectura "El Foco / The Spot")
+
+```mermaid
+flowchart TD
+    U[Tu Solicitud] --> B["Billy (Enrutador de Sesión Principal / Guardián)"]
+    B -->|"1. billy route"| CLI["billy CLI (Motor Local sin Dependencias)"]
+    CLI <--> DB[(".billy/billy.db\nSQLite WAL + FTS5")]
+    CLI <--> CARDS[".billy/roles/*.md & .billy/skills/"]
+    B -->|"Tarea rápida"| DIRECT[Billy lo resuelve directamente]
+    B -->|"Trabajo especializado: billy brief"| SUB["Subagente Nuevo y Aislado ('El Foco')\nFicha de Rol + Límites + Skills Vinculados\n+ Memorias Relevantes + Handoff Entrante"]
+    SUB -->|"Ejecución en paralelo o en cadena"| OUT[Diseño / Prototipo / Código / Pruebas / Plan GTM]
+    SUB -->|"3. billy finish"| CLI
+    CLI -->|"Handoff Atómico + Memoria Resumida + ID de Sesión"| DB
+    SUB -->|"Resultado conciso"| B
+    B -->|"Resumen integrado / siguiente relevo"| U
+```
+
+### Ejemplo Real
+1. Pides: *"Crea una app de calendario con recordatorios: diseño limpio y prototipo interactivo."*
+2. **Billy** ejecuta `route`, propone dividir un **Diseñador** (con trasfondo, habilidades, límites `Do`/`Don't` y criterio estético) y lanza un Subagente aislado.
+3. En medio del flujo pides: *"Suma desde ya a un genio de Ventas/Growth para que conozca el producto desde el primer día."*
+4. **Billy** crea **Ventas**, prepara **briefings paralelos en El Foco** para **Diseñador** y **Ventas**, y los ejecuta simultáneamente en contextos separados: Diseñador se enfoca en UX sin ruido comercial; Ventas lee el documento de diseño y aporta propuesta de valor y adquisición temprana sin contaminación de CSS.
+5. Cada rol cierra con `billy finish`, guardando un **Handoff estructurado**, **memorias destiladas** y el **ID real de conversación del host**.
 
 ---
 
@@ -58,20 +104,70 @@ python3 install.py --global-hosts all --install-cli
 
 ---
 
+## Puntos Destacados
+
+* **Fichas Markdown editables + SQLite WAL/FTS5**: Roles legibles en `.billy/roles/<Rol>.md` y estado dinámico en `.billy/billy.db`.
+* **Cerebro compartido entre IDEs**: Cambia libremente entre Antigravity, Claude Code, Codex, Cursor, Trae, OpenCode, Kimi, Hermes y CLI sobre el mismo proyecto.
+* **Guardia de nombres profesionales**: Evita crear roles desechables con nombres de tareas; preserva IDs al renombrar.
+* **Fusión y portabilidad entre proyectos**: `persona merge` fusiona roles solapados; `persona export/import` lleva especialistas maduros (solo memorias `portable`, cero secretos del proyecto) a nuevos repositorios.
+* **Skills autogenerados y Dashboard HTML**: `skill draft` → `skill promote` y `billy dashboard --out-html .billy/dashboard.html`.
+* **Migración automática sin pérdida desde v1**: `init` e `install.py` importan automáticamente datos v1 previos.
+
+---
+
 ## Referencia Completa de Comandos
 
 Todos los comandos aceptan `--json` y permiten indicar roles por nombre o ID (`role_...`). Esquema JSON completo: [commands.md](../../skills/24-billys/references/commands.md).
 
-* **Flujo principal**: `billy init`, `billy status`, `billy config`, `billy route --task "..."`, `billy brief <rol> --task "..."`, `billy finish <rol> --task "..." --outcome "..." [--to ...] [--deliverable ...] [--risk ...] [--remember ...] [--sid ...]`, `billy dashboard --out-html .billy/dashboard.html`, `billy migrate-v1`
-* **Ciclo de vida de roles (`persona`)**: `list` / `show` / `create` / `edit` / `personality` / `rename` / `learn` / `sleep` / `wake` / `merge` / `delete-preview` / `delete` / `export` / `import`
-* **Memoria resumida (`memory`)**: `add` / `search` / `list` / `share` / `supersede` / `consolidate` / `forget`
-* **Traspasos, Skills y Sesiones**: `handoff list|show|create|accept|done|cancel`, `skill scan|search|acquire|bind|unbind|draft|drafts|promote`, `session skip|show|joint`
+### Flujo Principal
+| Comando | Descripción |
+| :--- | :--- |
+| `billy init [--mode project\|global] [--split-mode ask\|auto] [--style pragmatic\|balanced\|immersive] [--no-migrate]` | Inicializa `.billy/` (migra datos v1 automáticamente) |
+| `billy status` / `billy config [...]` | Estado del equipo / editar configuración |
+| `billy route --task "<tarea>"` | Enrutamiento local sin coste LLM y propuesta de división |
+| `billy brief <rol> --task "<tarea>" [--handoff <id>] [--budget 2500]` | Genera briefing aislado de 6 secciones para Subagente |
+| `billy finish <rol> --task "..." --outcome "..." [--to ...] [--deliverable ...] [--decision ...] [--risk ...] [--next-action ...] [--remember ...] [--remember-shared ...] [--learn ...] [--complete-handoff <id>] [--sid ...] [--turn ...]` | Cierre atómico: handoff, memorias resumidas e ID de sesión |
+| `billy dashboard [--out-md <ruta>] [--out-html <ruta>]` / `billy migrate-v1` | Exportar tablero del equipo / migración manual v1 |
+
+<details>
+<summary><strong>Ciclo de vida de roles (<code>billy persona ...</code> — 13 comandos)</strong></summary>
+
+* `list` / `show <rol>` / `create <profesión> [--background ...] [--ability ...] [--do ...] [--dont ...] [--personality ...] [--trigger ...] [--model-hint ...] [--origin-sid ...]`
+* `edit <rol> [...]` / `personality <rol> "..."` / `rename <rol> <nueva_profesión>` / `learn <rol> "<método>"`
+* `sleep <rol>` / `wake <rol>` / `merge <origen> <destino>` / `delete-preview <rol>` / `delete <rol> [--keep-shared id]`
+* `export <rol> [--dest ...]` / `import <nombre_o_ruta> [--as ...]`
+
+</details>
+
+<details>
+<summary><strong>Memoria, Handoffs, Skills y Sesiones (26 comandos)</strong></summary>
+
+* **Memoria (`memory`)**: `add` / `search` / `list` / `share` / `supersede` / `consolidate` / `forget`
+* **Traspasos (`handoff`)**: `list` / `show` / `create` / `accept` / `done` / `cancel`
+* **Skills (`skill`)**: `scan` / `search` / `acquire` / `bind` / `unbind` / `draft` / `drafts` / `promote`
+* **Sesiones (`session`)**: `skip <sid> <turn>` / `show <sid>` / `joint <rol1> <rol2>`
+
+</details>
+
+---
+
+## Estructura del Proyecto (`.billy/`)
+
+```text
+.billy/
+├── billy.db                 # Base SQLite unificada (WAL + FTS5: memorias, handoffs, sesiones, eventos)
+├── config.json              # Configuración del proyecto
+├── roles/                   # Fichas Markdown editables por rol
+├── skills/                  # Skills autogenerados del proyecto (_drafts/ para borradores)
+├── skill-data/              # Snapshots SHA256 de skills externos y pruebas de verificación
+└── runtime/                 # Runtime local sin dependencias instalado por install.py
+```
 
 ---
 
 ## Compatibilidad y Pruebas
 
-Matriz completa de compatibilidad en [docs/compatibility.md](../compatibility.md). Ejecutar las 56 pruebas automatizadas:
+Matriz completa en [docs/compatibility.md](../compatibility.md). Ejecutar las 56 pruebas automatizadas:
 ```sh
 python3 -m unittest discover -s tests -v
 ```

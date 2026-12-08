@@ -16,7 +16,10 @@
 
 ---
 
-*Billy Milligan'ın 24 Kişiliği* kitabından esinlenen **24 Billys**, her projeye varsayılan bir orkestratör persona (**Billy**) kazandırır. Billy, işin gereksinimine göre uzman rolleri (Tasarımcı, Ürün Yöneticisi, Mimar, Backend, QA, Satış/Büyüme, Güvenlik Denetçisi veya özel meslekler) dinamik olarak oluşturur, her uzmanı **izole edilmiş bir Subagent bağlamında ("The Spot")** çalıştırır ve **yapılandırılmış devir teslimler (handoff), SQLite özet belleği ve kendi ürettiği yeteneklerle (skill)** ekibi yönetir.
+*Billy Milligan'ın 24 Kişiliği* kitabından esinlenen **24 Billys**, her projeye varsayılan bir orkestratör persona (**Billy**) kazandırır. Billy, işin gereksinimine göre uzman rolleri (Tasarımcı, Ürün Yöneticisi, Mimar, Frontend, Backend, QA, Satış/Büyüme, Güvenlik Denetçisi veya özel meslekler) dinamik olarak oluşturur, her uzmanı **izole edilmiş bir Subagent bağlamında ("Spot Işığı / The Spot")** çalıştırır ve **yapılandırılmış devir teslimler (handoff), SQLite özet belleği ve kendi ürettiği yeteneklerle (skill)** ekibi yönetir.
+
+> **UI estetiği, veritabanı migrasyonları, QA kontrol listeleri ve büyüme metinlerini tek bir kirlenmiş sohbet penceresine doldurmayı bırakın.**
+> Tek proje. Evrimleşen tek ekip. Her uzman için temiz bağlam. Tüm büyük yapay zekâ kodlama ajanlarıyla uyumlu.
 
 ---
 
@@ -24,22 +27,65 @@
 
 **Gereksinimler:** macOS / Linux / Windows ve **Python 3.9+** (`pip install`, Docker, MCP sunucusu veya ek API anahtarı gerekmez).
 
+### 1. Evrensel Agent Skill (Önerilen — Tüm Ajanlar için Tek Satır)
 ```sh
-# Tüm büyük ajanlar için tek satırlık evrensel kurulum
+# Projeye kurun (global kurulum için -g ekleyin)
 npx skills add songyz-623/24-billys
 
-# Güvenli güncelleme (.billy/ içindeki roller, bellekler ve devir teslimler korunur)
+# Kurmadan önce mevcut skill'leri listeleyin
+npx skills add songyz-623/24-billys --list
+
+# Yerinde güncelleme (.billy/ içindeki roller, bellekler ve devir teslimler korunur!)
 npx skills update 24-billys -p      # proje kapsamı
 npx skills update 24-billys -g      # global kapsam
 
-# Claude Code / Codex eklenti pazarları (otomatik oturum Hook'ları ile)
-claude plugin marketplace add songyz-623/24-billys && claude plugin install 24-billys
-codex plugin marketplace add songyz-623/24-billys && codex plugin add 24-billys@billy-local
+# Kaldırma
+npx skills remove 24-billys
+```
 
-# Kalıcı proje kuralları ve bağımsız CLI (~/.local/bin/billy) kurulumu
+### 2. Eklenti Pazarları (Otomatik Oturum Hook'ları ile)
+```sh
+# Claude Code
+claude plugin marketplace add songyz-623/24-billys && claude plugin install 24-billys && claude plugin update 24-billys
+
+# OpenAI Codex
+codex plugin marketplace add songyz-623/24-billys && codex plugin add 24-billys@billy-local
+```
+
+### 3. Proje Kurucusu ve Bağımsız CLI (`install.py`)
+```sh
+git clone https://github.com/songyz-623/24-billys.git
+cd 24-billys
+
 python3 install.py --project "/path/to/your-project" --agents all
 python3 install.py --global-hosts all --install-cli
 ```
+
+---
+
+## Nasıl Çalışır? ("Spot Işığı / The Spot" Mimarisi)
+
+```mermaid
+flowchart TD
+    U[Kullanıcı İsteği] --> B["Billy (Ana Oturum Yönlendiricisi / Kapı Bekçisi)"]
+    B -->|"1. billy route"| CLI["billy CLI (Bağımlılıksız Yerel Motor)"]
+    CLI <--> DB[(".billy/billy.db\nSQLite WAL + FTS5")]
+    CLI <--> CARDS[".billy/roles/*.md & .billy/skills/"]
+    B -->|"Küçük iş"| DIRECT[Billy doğrudan halleder]
+    B -->|"Uzmanlık görevi: billy brief"| SUB["Yeni İzole Subagent ('Spot Işığı')\nRol Kartı + Sınırlar + Bağlı Skill'ler\n+ İlgili Bellekler + Gelen Handoff"]
+    SUB -->|"Paralel veya sıralı yürütme"| OUT[Tasarım / Prototip / Kod / Test / Büyüme Planı]
+    SUB -->|"3. billy finish"| CLI
+    CLI -->|"Atomik Handoff + Özet Bellek + Oturum ID"| DB
+    SUB -->|"Kısa sonuç"| B
+    B -->|"Özet rapor / sonraki aşama"| U
+```
+
+### Gerçek Kullanım Senaryosu
+1. Şunu istersiniz: *"Takvim hatırlatma uygulaması yapalım — sade bir tasarım ve etkileşimli prototip çıkar."*
+2. **Billy** `route` çalıştırır, **Tasarımcı** rolünü (arka plan, yetenekler, `Do`/`Don't` sınırları ve estetik yaklaşımıyla) oluşturup izole Subagent'a atar.
+3. Süreç ortasında eklersiniz: *"İlk günden ürünü kavraması için büyüme odaklı bir Satış uzmanı da ekle."*
+4. **Billy** anında **Satış** rolünü oluşturur, hem **Tasarımcı** hem **Satış** için **paralel Spot Işığı özetleri** hazırlar ve iki ayrı bağlamda eşzamanlı çalıştırır — Tasarımcı pazarlama gürültüsü olmadan UX'e odaklanır; Satış ise CSS detaylarıyla kirlenmeden tasarım dokümanından konumlandırma ve ilk 100 kullanıcı stratejisi çıkarır.
+5. Her rol çıkışta `billy finish` çağırarak **yapılandırılmış Handoff**, **damıtılmış özet bellek** ve gerçek **oturum ID'sini** kaydeder.
 
 ---
 
@@ -58,14 +104,64 @@ python3 install.py --global-hosts all --install-cli
 
 ---
 
+## Öne Çıkan Özellikler
+
+* **Okunabilir Markdown Kartlar + Sağlam SQLite**: Roller `.billy/roles/<Rol>.md` altında düzenlenebilir; dinamik bellekler, devir teslimler ve oturum izleri `.billy/billy.db` (WAL + FTS5) içinde tutulur.
+* **IDE'ler Arası Ortak Proje Beyni**: Aynı projede farklı AI kodlama araçları arasında geçiş yapsanız da ekip ve bellek kesintisiz devam eder.
+* **Meslek Adı Koruması**: Tek seferlik görev adlarıyla rol parçalanmasını engeller; ID koruyarak yeniden adlandırmayı destekler.
+* **Rol Birleştirme ve Projeler Arası Taşıma**: `persona merge` ile çakışan rolleri kayıpsız birleştirin; `persona export/import` ile yalnızca `portable` tercih belleklerini (proje sırları olmadan) yeni projelere taşıyın.
+* **Kendi Kendine Skill Üretimi ve HTML Pano**: `skill draft` → `skill promote` ve `billy dashboard --out-html .billy/dashboard.html`.
+* **v1'den Kayıpsız Otomatik Geçiş**: `init` ve `install.py` eski v1 verilerini otomatik olarak v2 veritabanına aktarır.
+
+---
+
 ## Tam Komut Referansı
 
 Tüm komutlar `--json` destekler ve rol adı veya ID (`role_...`) kabul eder. Tam JSON şeması: [commands.md](../../skills/24-billys/references/commands.md).
 
-* **Ana iş akışı**: `billy init`, `billy status`, `billy config`, `billy route --task "..."`, `billy brief <rol> --task "..."`, `billy finish <rol> --task "..." --outcome "..." [--to ...] [--deliverable ...] [--risk ...] [--remember ...] [--sid ...]`, `billy dashboard --out-html .billy/dashboard.html`, `billy migrate-v1`
-* **Rol yönetimi (`persona`)**: `list` / `show` / `create` / `edit` / `personality` / `rename` / `learn` / `sleep` / `wake` / `merge` / `delete-preview` / `delete` / `export` / `import`
-* **Özet bellek (`memory`)**: `add` / `search` / `list` / `share` / `supersede` / `consolidate` / `forget`
-* **Devir teslim, Yetenekler ve Oturumlar**: `handoff list|show|create|accept|done|cancel`, `skill scan|search|acquire|bind|unbind|draft|drafts|promote`, `session skip|show|joint`
+### Ana İş Akışı
+| Komut | Açıklama |
+| :--- | :--- |
+| `billy init [--mode project\|global] [--split-mode ask\|auto] [--style pragmatic\|balanced\|immersive] [--no-migrate]` | `.billy/` başlatır (v1 verilerini otomatik taşır) |
+| `billy status` / `billy config [...]` | Ekip durumunu gösterir / ayarları günceller |
+| `billy route --task "<görev>"` | Sıfır LLM maliyetli yerel yönlendirme ve rol bölünme önerisi |
+| `billy brief <rol> --task "<görev>" [--handoff <id>] [--budget 2500]` | Subagent için token bütçeli 6 parçalı izole özet üretir |
+| `billy finish <rol> --task "..." --outcome "..." [--to ...] [--deliverable ...] [--decision ...] [--risk ...] [--next-action ...] [--remember ...] [--remember-shared ...] [--learn ...] [--complete-handoff <id>] [--sid ...] [--turn ...]` | Atomik çıkış: handoff, özet bellek ve oturum ID kaydı |
+| `billy dashboard [--out-md <yol>] [--out-html <yol>]` / `billy migrate-v1` | Ekip panosu dışa aktarımı / manuel v1 geçişi |
+
+<details>
+<summary><strong>Rol Yönetimi (<code>billy persona ...</code> — 13 komut)</strong></summary>
+
+* `list` / `show <rol>` / `create <meslek> [--background ...] [--ability ...] [--do ...] [--dont ...] [--personality ...] [--trigger ...] [--model-hint ...] [--origin-sid ...]`
+* `edit <rol> [...]` / `personality <rol> "..."` / `rename <rol> <yeni_meslek>` / `learn <rol> "<yöntem>"`
+* `sleep <rol>` / `wake <rol>` / `merge <kaynak> <hedef>` / `delete-preview <rol>` / `delete <rol> [--keep-shared id]`
+* `export <rol> [--dest ...]` / `import <ad_veya_yol> [--as ...]`
+
+</details>
+
+<details>
+<summary><strong>Bellek, Handoff, Skill ve Oturum Komutları (26 komut)</strong></summary>
+
+* **Bellek (`memory`)**: `add` / `search` / `list` / `share` / `supersede` / `consolidate` / `forget`
+* **Devir Teslim (`handoff`)**: `list` / `show` / `create` / `accept` / `done` / `cancel`
+* **Yetenek (`skill`)**: `scan` / `search` / `acquire` / `bind` / `unbind` / `draft` / `drafts` / `promote`
+* **Oturum (`session`)**: `skip <sid> <turn>` / `show <sid>` / `joint <rol1> <rol2>`
+
+</details>
+
+---
+
+## Proje Dizini (`.billy/`)
+
+```text
+.billy/
+├── billy.db                 # Birleşik SQLite DB (WAL + FTS5: bellek, handoff, oturum, olaylar)
+├── config.json              # Proje ayarları
+├── roles/                   # Düzenlenebilir Markdown rol kartları
+├── skills/                  # Kendi üretilen proje skill'leri (_drafts/ taslaklar için)
+├── skill-data/              # SHA256 doğrulamalı harici skill anlık görüntüleri ve denemeler
+└── runtime/                 # install.py ile kurulan bağımlılıksız yerel çalışma zamanı
+```
 
 ---
 
