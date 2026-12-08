@@ -1,113 +1,233 @@
-# 24 Billys (v2)
+<div align="center">
 
-灵感来自《24个比利》的项目级多角色 Agent 管理插件：**零外部服务、零第三方依赖（纯 Python 3.9+ 标准库 + 单文件 SQLite）**，支持所有主流 AI Coding Agent 应用与独立 CLI。
+# 24 Billys
 
-你的 AI 助手默认从主人格 **「比利（Billy）」** 启动，根据项目任务**自动分析唤醒已有角色或提议分裂新角色**（也支持你随时指定、调教、休眠、融合、跨项目带走）。每个角色拥有独立的 Markdown 角色卡（背景、能力、边界、性格、专属技能）、精准隔离的总结性记忆与结构化交接单，并在支持 Subagent 的宿主中以**全新干净上下文**执行，彻底告别上下文污染。
+**Turn any AI coding agent into a self-evolving, context-isolated team of specialists — with zero servers, zero dependencies, and zero extra API keys.**
 
----
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB.svg)](https://www.python.org/)
+[![Dependencies: Zero](https://img.shields.io/badge/Dependencies-Zero%20(Stdlib%20%2B%20SQLite)-2ea44f.svg)](#why-24-billys)
+[![Works With](https://img.shields.io/badge/Agents-Antigravity%20%7C%20Claude%20%7C%20Codex%20%7C%20Cursor%20%7C%20Trae%20%7C%20OpenCode%20%7C%20Kimi%20%7C%20Hermes-6f42c1.svg)](docs/compatibility.md)
 
-## 核心特性
+**English** · [简体中文](./README.zh-CN.md) · [日本語](./README.ja.md)
 
-* **极轻量化 & 健壮**：纯 Python 标准库 + SQLite WAL + FTS5，无 MCP 服务、无向量库守护进程、无额外 API Key；所有文件改写均支持原子替换、跨平台文件锁与崩溃恢复。
-* **同一项目跨宿主共享**：你在 **Antigravity、Claude Code、Codex、OpenCode、Trae、Hermes、Kimi、Cursor、Gemini CLI、Copilot 或独立终端 CLI** 之间切换开发同一个项目，面对的是**同一支 `.billy/` 角色团队、同一份记忆库与交接单**（仅记录来源宿主与真实对话 ID 用于溯源）。
-* **真上下文隔离 + 交接单**：三步极简工作流 `route` → `brief`（按 Token 预算装包派发给 Subagent）→ `finish`（一键写入结构化交接单、总结记忆与对话 ID）。
-* **可进化的总结性记忆**：不存冗长对话原文，只存精炼总结 + 宿主对话 ID 指针；支持私有 / 指定同事共享 / 全局公开三层权限、`BILLY_READER` 硬隔离、多词加权排序、旧记忆替代链（`supersede`）、定期压缩（`consolidate`）以及“这段别记”事务级回滚。
-* **循证性格演化**：角色在真实分歧与让步中形成决策记忆，并基于真实证据通过 `role.reflect` 长出自己的判断品味。
-* **技能外购 + 自生成闭环**：自动扫描全主流宿主已安装技能；支持外部开源技能许可证校验与双轨试用验收；更支持角色在项目内**自生成专属 Skill**（`skill draft` 草稿 → 用户确认 → `skill promote` 转正并绑定）。
+</div>
 
 ---
 
-## 快速安装（任选一种公共方式）
+Inspired by *The Minds of Billy Milligan*, **24 Billys** gives every project a default orchestrator persona — **Billy** — who dynamically splits specialist personas (Designer, Product Manager, Architect, Backend, QA, Sales/Growth, Security Auditor, or any custom profession) as real work demands, puts each specialist into **"The Spot"** inside an **isolated Subagent context**, and coordinates them through **structured handoffs, ranked summary memory, and self-generated skills**.
 
-环境要求：macOS / Linux / Windows，Python 3.9+（无需 `pip install`、无外部服务）。
+> **Stop cramming UI aesthetics, database migrations, QA checklists, and growth copy into one polluted chat window.**
+> One project. One evolving team. Clean context for every specialist. Works across every major AI coding agent.
 
-### 方式 1：公共 Skill 一键安装（推荐，支持 Antigravity / Claude Code / Codex / OpenCode / Cursor / Trae / Kimi / Hermes 等）
+---
+
+## Quick Install & Update
+
+**Requirements:** macOS / Linux / Windows with **Python 3.9+** (zero `pip install`, zero Docker, zero MCP servers, zero extra LLM API keys).
+
+### 1. Universal Agent Skill (Recommended — One Line for All Agents)
+Works out-of-the-box with **Google Antigravity, Claude Code, OpenAI Codex, OpenCode, Cursor, Trae, Kimi Code CLI, Hermes Agent, Gemini CLI**, and more:
+
 ```sh
+# Install into your project (or add -g for global install)
 npx skills add songyz-623/24-billys
-```
-> 仓库采用标准的单目录自包含结构（`skills/24-billys/` 内置 `SKILL.md` + `references/` + 全部零依赖 `scripts/`），拉取后无需额外配置即可直接运行。
 
-### 方式 2：Claude Code / Codex 插件市场安装（含会话 Hooks）
-* **Claude Code**：
+# Inspect available skills before installing
+npx skills add songyz-623/24-billys --list
+
+# Update in-place later (preserves all .billy/ roles, memories & handoffs!)
+npx skills update 24-billys -p      # project scope
+npx skills update 24-billys -g      # global scope
+
+# Remove skill if needed
+npx skills remove 24-billys
+```
+
+> `skills/24-billys/` is 100% self-contained (`SKILL.md` + `references/commands.md` + all stdlib Python scripts). Upgrading never touches your project's `.billy/` data.
+
+### 2. Native Plugin Marketplaces (Adds Automatic Session Hooks)
+* **Claude Code:**
   ```sh
   claude plugin marketplace add songyz-623/24-billys
   claude plugin install 24-billys
+  claude plugin update 24-billys
   ```
-* **OpenAI Codex**：
+* **OpenAI Codex:**
   ```sh
   codex plugin marketplace add songyz-623/24-billys
   codex plugin add 24-billys@billy-local
   ```
 
-### 方式 3：通过 `install.py` 给项目 / 本机全局 / 独立 CLI 一键部署
+### 3. Project Installer & Standalone CLI (`install.py`)
+Ideal if you want persistent host rules (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.trae/rules/`, `.cursor/rules/`, `.github/copilot-instructions.md`) plus a global `billy` terminal command:
+
 ```sh
-# 克隆后给指定项目安装（默认覆盖 Antigravity/Claude Code/Codex/OpenCode/Trae/Kimi/Gemini，--agents all 覆盖全部）
+git clone https://github.com/songyz-623/24-billys.git
+cd 24-billys
+
+# Install for all supported agents in a target project (re-run anytime to upgrade safely)
 python3 install.py --project "/path/to/your-project" --agents all
 
-# 同时安装到本机所有主流 Agent 的全局 Skill 目录 + 安装独立命令行 ~/.local/bin/billy
+# Install only selected agents
+python3 install.py --project "/path/to/your-project" --agents antigravity claude-code trae kimi
+
+# Install self-contained global skills across all hosts + standalone CLI (~/.local/bin/billy)
 python3 install.py --global-hosts all --install-cli
 ```
-> 若项目已有旧版 v1 数据（`.billy/skills/24-billys/` 或 `.billy/hosts/*`），安装与 `init` 会自动无损迁移进统一的 `.billy/billy.db` 和 `.billy/roles/`。
 
 ---
 
-## 日常使用速览（CLI & Agent 通用）
+## How It Works ("The Spot" Architecture)
 
-```sh
-# 1. 初始化项目（默认分裂模式为 ask：先提议、确认后再建）
-billy init --split-mode ask
-
-# 2. 路由分析：看看该唤醒谁或是否需要分裂新角色
-billy route --task "重构登录页的视觉布局和配色体系"
-
-# 3. 创建（分裂）一个带职责边界与性格的角色
-billy persona create "设计师" \
-  --do "负责交互视觉、组件排版与设计规范" \
-  --dont "不直接修改后端接口或数据库结构" \
-  --personality "偏克制极简，重视信息层级，反感花哨装饰"
-
-# 4. 为角色组装干净、控预算的 Subagent 聚光灯简报
-billy brief 设计师 --task "设计新的登录页视觉稿"
-
-# 5. 角色退场收尾：交接给下一棒 + 沉淀总结记忆 + 记录来源对话 ID
-billy finish 设计师 \
-  --task "登录页视觉稿" \
-  --outcome "已完成极简双栏布局与色板规范" \
-  --to 前端 \
-  --deliverable "docs/login-design.md" \
-  --next-action "按规范实现响应式表单组件" \
-  --remember "用户明确偏好浅灰中性色，反感大面积紫色渐变" \
-  --sid "conv_real_id_123"
-
-# 6. 角色自生成项目专属 Skill（草稿 -> 转正并绑定）
-billy skill draft design-audit \
-  --description "检查页面间距、对比度与组件一致性" \
-  --body "# Design Audit\n1. 检查字号层级\n2. 检查按钮对比度" \
-  --by 设计师
-billy skill promote design-audit --bind 设计师
-
-# 7. 人格融合 & 跨项目带走成熟角色
-billy persona merge UI工程师 设计师
-billy persona export 设计师
-# 在新项目中召回老搭档：
-billy persona import 设计师
-
-# 8. 生成项目团队可视化看板
-billy dashboard --out-html .billy/dashboard.html
+```mermaid
+flowchart TD
+    U[Your Request] --> B["Billy (Main Session Router / Gatekeeper)"]
+    B -->|"1. billy route"| CLI["billy CLI (Zero-Dependency Local Engine)"]
+    CLI <--> DB[(".billy/billy.db\nSQLite WAL + FTS5")]
+    CLI <--> CARDS[".billy/roles/*.md & .billy/skills/"]
+    B -->|"Quick chore"| DIRECT[Billy handles directly]
+    B -->|"Specialist work: billy brief"| SUB["Fresh Isolated Subagent ('The Spot')\nRole Card + Boundaries + Bound Skills\n+ Relevant Memories + Incoming Handoff"]
+    SUB -->|"Parallel or sequential execution"| OUT[Design / Code / Tests / GTM Plan]
+    SUB -->|"3. billy finish"| CLI
+    CLI -->|"Atomic Handoff + Distilled Memory + Session ID"| DB
+    SUB -->|"Concise result"| B
+    B -->|"Synthesized report / next relay"| U
 ```
 
+### Real-World Example
+1. You say: *"Build a calendar reminder app — give me a clean design and interactive prototype."*
+2. **Billy** runs `route`, proposes splitting a **Designer** (with explicit `Do` / `Don't` boundaries, background, abilities, and taste), briefs it cleanly, and dispatches an isolated Subagent.
+3. Mid-flight, you say: *"Bring in a growth-minded Sales genius early so they understand the product from day one."*
+4. **Billy** splits **Sales**, prepares **parallel Spotlight Briefs** for both **Designer** and **Sales**, and runs them concurrently in separate contexts — Designer stays laser-focused on UX without marketing noise; Sales reads the design doc and challenges positioning without CSS clutter.
+5. Each persona exits with `billy finish`, writing a structured **Handoff Packet** and distilled **Summary Memories** tagged with the real host conversation ID.
+
 ---
 
-## 项目数据目录（`.billy/`）
+## Why 24 Billys?
+
+| Capability | Static Prompt Packs / Single Agent | **24 Billys (v2)** |
+| :--- | :--- | :--- |
+| **Team Formation** | Dumps 15 fixed roles on day 1 | Starts with **Billy**; organically proposes & splits specialists as your project grows (`ask` / `auto` mode) |
+| **Context Pollution** | Everything piles into one decaying chat window | **Subagent Hard Isolation** + token-budgeted 6-part `brief` + structured **Handoff Packets** |
+| **Memory Architecture** | Raw chat logs or flat Markdown files | Single-file **SQLite (WAL + FTS5)**: distilled summaries + host `session_id` pointers + multi-term weighted ranking |
+| **Memory Privacy & Hygiene** | Everyone sees everything; stale rules linger | 3-tier RBAC (`private` / peer `shared` / `public`) + `BILLY_READER` enforcement + `supersede` chains + `consolidate` + **"don't record this" (`session skip`) rollback** |
+| **Personality** | Cringey static catchphrases | **Evidence-backed evolution**: records real disagreements & trade-offs (`decisions`) and grows traits via `role.reflect` |
+| **Skills Ecosystem** | Manual copy-paste | **Multi-host scan** + open-license & SHA256 snapshot verification + dual-track trials (`strict` JSON / `checklist`) + **self-generated project skills (`draft` → `promote`)** |
+| **Cross-Agent Portability** | Siloed per IDE or tied to one vendor | **One shared `.billy/` team** across Antigravity, Claude Code, Codex, OpenCode, Trae, Hermes, Kimi, Cursor, Gemini CLI, Copilot & CLI |
+| **Infrastructure Overhead** | MCP server, Docker, Vector DB, extra API keys | **Zero.** Pure Python 3.9+ stdlib + one `.db` file. Atomic writes & crash recovery built in. |
+
+---
+
+## Key Highlights
+
+* **Human-Readable Cards + Rock-Solid Database** — Every persona lives as an editable Markdown file in `.billy/roles/<Role>.md` (Background, Abilities, Do/Don't Boundaries, Bound Skills, Personality), while memories, handoffs, session traces, and audit events live in `.billy/billy.db` (SQLite WAL + FTS5).
+* **Cross-Host Shared Project Brain** — Switch between Antigravity in the morning, Claude Code at noon, and Trae or Cursor at night on the same repository: every agent shares the **exact same Billy team, memories, and handoffs**, tagging only provenance `(host, session_id)`.
+* **Occupation Naming Guard** — Prevents LLMs from fragmenting your team with throwaway task-named personas like `"Generate Prototype"` or `"Quarterly Report"`; maps cleanly to durable professions while supporting custom titles and ID-preserving `rename`.
+* **Persona Fusion & Cross-Project Portability** — Fuse overlapping specialists with `persona merge` (zero memory loss), or `persona export` a battle-tested specialist (carrying only `portable` taste/method memories — zero project secrets!) and `persona import` them into your next repo.
+* **Self-Generated Project Skills** — When a specialist discovers a repeatable project workflow, they draft a standard `SKILL.md` (`skill draft`), let you review, and `skill promote` it straight into `.billy/skills/` bound to their role.
+* **Built-In Visual Team Dashboard** — Run `billy dashboard --out-html .billy/dashboard.html` to generate a standalone, zero-dependency HTML board showing all persona cards, memory stats, skill drafts, and handoff timelines.
+* **Non-Destructive v1 Migration** — Existing `24-billys` v1 users automatically migrate old `.billy/skills/24-billys/` and `.billy/hosts/*` data into the unified v2 database on `init` or `install.py`.
+
+---
+
+## Complete Command Reference
+
+All commands work via **`billy <command>`** (when CLI is installed), **`python3 skills/24-billys/scripts/billy_cli.py <command>`**, or **`python3 .billy/runtime/scripts/billy_cli.py <command>`**.
+
+* Pass **`--json`** anywhere (before or after subcommands) for machine-readable JSON output.
+* Role arguments accept either a **role name** (e.g. `Designer` / `设计师`) or a **stable role ID** (`role_...`).
+* **Dual-Mode Protocol:** In addition to ergonomic CLI flags below, every atomic operation also accepts JSON via `stdin` (e.g. `printf '{"occupation":"Designer"}' | python3 billy_cli.py role.ensure`). See [skills/24-billys/references/commands.md](skills/24-billys/references/commands.md) for the full JSON schema.
+
+### 1. Project Setup, Routing & Core 3-Step Loop
+
+| Command | Description |
+| :--- | :--- |
+| `billy init [--mode project\|global] [--split-mode ask\|auto] [--style pragmatic\|balanced\|immersive] [--no-migrate]` | Initialize `.billy/` in the current project (auto-migrates v1 data unless `--no-migrate`) |
+| `billy status` | Show project path, active/dormant role counts, memories, pending handoffs, skill drafts, and FTS mode |
+| `billy config [--split-mode ask\|auto] [--style ...] [--budget 2500] [--max-roles 24]` | Inspect or update `.billy/config.json` |
+| `billy route --task "<task>"` | Zero-LLM-cost local routing: scores existing roles, checks pending handoffs, and suggests summoning or splitting |
+| `billy brief <role> --task "<task>" [--handoff <id>] [--budget 2500]` | Assemble a clean, token-budgeted 6-part Subagent Briefing Packet with strict private-memory isolation |
+| `billy finish <role> --task "<task>" --outcome "<summary>" [--to <next_role>] [--deliverable "..."] [--decision "..."] [--risk "..."] [--next-action "..."] [--remember "..."] [--remember-shared "..."] [--learn "..."] [--complete-handoff <id>] [--sid "<conv_id>"] [--turn "<turn_id>"]` | Atomic exit: closes incoming handoff, emits next handoff, persists distilled private/shared memories, learns new methods, and records host session provenance |
+| `billy dashboard [--out-md <path>] [--out-html <path>]` | Render project team overview to terminal, Markdown, or standalone HTML dashboard |
+| `billy migrate-v1` | Manually trigger non-destructive migration from legacy v1 `.billy/` directories |
+
+### 2. Persona Lifecycle (`persona`)
+
+| Command | Description |
+| :--- | :--- |
+| `billy persona list` | List all active and dormant roles with bound skills |
+| `billy persona show <role>` | Inspect full persona card (background, abilities, boundaries, personality, bound skills) |
+| `billy persona create <occupation> [--background "..."] [--ability "..."] [--do "..."] [--dont "..."] [--personality "..."] [--trigger "..."] [--model-hint inherit\|fast\|strong] [--origin-sid "..."]` | Create or reuse a durable profession role (auto-populates sensible background/abilities if omitted) |
+| `billy persona edit <role> [--background "..."] [--do "..."] [--dont "..."] [--trigger "..."] [--model-hint ...]` | Tune a persona's background, Do/Don't boundaries, triggers, or model hint |
+| `billy persona personality <role> "<text>"` | Directly update a persona's personality/working taste |
+| `billy persona rename <role> <new_occupation>` | Rename a role's profession while preserving stable ID, memories, skills, and history |
+| `billy persona learn <role> "<method>" [--sid "..."]` | Append a reusable working method to the persona's card |
+| `billy persona sleep <role>` / `billy persona wake <role>` | Put a persona into dormancy (keeps all memory, pauses auto-routing) or wake it back up |
+| `billy persona merge <source_role> <target_role>` | **Persona Fusion:** merge abilities, triggers, skills, memories, grants, handoffs, and history into target |
+| `billy persona delete-preview <role>` | Preview private memory count and shared memory IDs before deletion |
+| `billy persona delete <role> [--keep-shared <mem_id>]` | Safely delete a role while optionally transferring selected shared memories to Billy |
+| `billy persona export <role> [--dest <path>]` | Export a mature persona + `portable` preference memories to `~/.billy/library/` (excludes project secrets) |
+| `billy persona import <name_or_path> [--as <occupation>]` | Import a saved persona bundle from `~/.billy/library/` into the current project |
+
+### 3. Summary Memory Management (`memory`)
+
+Set `BILLY_READER=<role_id>` to enforce hard CLI-level RBAC isolation during memory reads.
+
+| Command | Description |
+| :--- | :--- |
+| `billy memory add <owner> "<conclusion>" [--conditions "..."] [--tag "..."] [--visibility private\|shared\|public] [--category preference\|decision\|pitfall\|fact\|pattern] [--portability project\|portable] [--importance 1-5] [--sid "..."] [--supersedes <old_id>]` | Store a distilled summary memory with optional session pointer and supersede link |
+| `billy memory search <reader> "<query>" [--limit 10] [--category ...] [--include-inactive]` | Multi-term weighted search (relevance + importance + recency) respecting RBAC visibility |
+| `billy memory list <reader> [--scope all\|private\|shared] [--limit 30]` | List active memories visible to a role |
+| `billy memory share <mem_id> [colleague1 colleague2 ...]` | Grant point-to-point access to a private memory for specific peers (empty revokes back to private) |
+| `billy memory supersede <old_id> <new_id>` | Mark an outdated memory as superseded by a newer one while preserving the evolution chain |
+| `billy memory consolidate <owner> [--replace <id> ... --summary "..." --importance 4]` | Without `--replace`: inspect low-priority candidates; with flags: compact multiple notes into one crisp memory |
+| `billy memory forget <mem_id>` | Permanently delete a memory and cascade-clean any orphaned derived personality traits |
+
+### 4. Handoffs (`handoff`), Skills (`skill`) & Sessions (`session`)
+
+| Command | Description |
+| :--- | :--- |
+| `billy handoff list [--to <role>] [--from <role>] [--status pending\|accepted\|done\|cancelled]` | List cross-role handoff packets |
+| `billy handoff show <id>` | Inspect full handoff deliverables, decisions, risks, and next action |
+| `billy handoff create --from <A> --to <B> --task "..." --summary "..." [--deliverable ...] [--decision ...] [--risk ...] [--next-action "..."] [--sid "..."]` | Manually create a structured handoff packet |
+| `billy handoff accept\|done\|cancel <id>` | Advance handoff status |
+| `billy skill scan [--query "..."]` | Auto-discover installed `SKILL.md` packages across all mainstream host directories and `.billy/skills/` |
+| `billy skill search "<query>" [--source local\|marketplace\|skills.sh\|github] [--repo owner/name]` | Discover external open-source skills |
+| `billy skill acquire <candidate_hash>` | Verify SPDX/MIT/Apache-2.0 license and lock a SHA256 immutable snapshot |
+| `billy skill bind <role> <path_to_SKILL.md>` / `billy skill unbind <role> <name>` | Attach or detach a local/project skill to a specific persona |
+| `billy skill draft <slug> --description "..." --body "..." [--by <role>] [--bind-hint <role>]` | Author a self-generated project skill draft in `.billy/skills/_drafts/<slug>/SKILL.md` |
+| `billy skill drafts` | List pending draft skills awaiting promotion |
+| `billy skill promote <slug> [--bind <role>]` | Promote a reviewed draft to `.billy/skills/<slug>/SKILL.md` and bind it to target roles |
+| `billy session skip <sid> <turn>` | Skip and transactionally roll back a turn ("don't record this") |
+| `billy session show <sid>` | Inspect role actions and memory links recorded in a session |
+| `billy session joint <role1> <role2> ...` | Find sessions where multiple specific roles genuinely collaborated |
+
+---
+
+## Project Layout (`.billy/`)
 
 ```text
 .billy/
-├── billy.db                 # 统一 SQLite 数据库（WAL + FTS5：记忆、交接单、会话溯源、演化日志）
-├── config.json              # 项目配置（split_mode: ask|auto, style, brief_budget_tokens）
-├── roles/                   # 人类可读可手改的 Markdown 角色卡（比利.md、设计师.md...）
-├── skills/                  # 项目角色自生成的专属 Skill（_drafts/ 放待转正草稿）
-├── skill-data/              # 外部获取并锁定哈希的开源 Skill 快照与试用记录
-└── runtime/                 # 零依赖本地运行时脚本与 SKILL.md
+├── billy.db                 # Unified SQLite DB (WAL + FTS5: memories, handoffs, sessions, events)
+├── config.json              # Project settings (split_mode, style, brief_budget_tokens, max_active_roles)
+├── roles/                   # Human-readable Markdown role cards (Billy.md, Designer.md, ...)
+├── skills/                  # Self-generated project skills (_drafts/ for unpromoted drafts)
+├── skill-data/              # SHA256-locked external skill snapshots & verification trials
+└── runtime/                 # Optional project-local stdlib runtime installed by install.py
 ```
 
-各宿主适配详情见 [docs/compatibility.md](docs/compatibility.md)，完整命令参数见 [skills/24-billys/references/commands.md](skills/24-billys/references/commands.md)。
+---
+
+## Compatibility & Testing
+
+See the complete host compatibility matrix in [docs/compatibility.md](docs/compatibility.md).
+
+Run the full zero-dependency automated test suite (56 tests):
+```sh
+python3 -m unittest discover -s tests -v
+```
+
+## License
+
+[MIT](LICENSE)
