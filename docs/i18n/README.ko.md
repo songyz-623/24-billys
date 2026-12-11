@@ -201,3 +201,9 @@ python3 -m unittest discover -s tests -v
 ```
 
 도움이 되셨다면 **Star** ⭐ 부탁드립니다! 라이선스: [MIT](../../LICENSE).
+
+---
+
+## 커뮤니티
+
+* **Discord 참여하기**: [![Join Discord](https://img.shields.io/badge/Discord-커뮤니티%20참여-5865F2?logo=discord&logoColor=white)](https://discord.gg/X2KjFsBKq) — https://discord.gg/X2KjFsBKq

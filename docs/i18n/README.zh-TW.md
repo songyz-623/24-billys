@@ -201,3 +201,9 @@ python3 -m unittest discover -s tests -v
 ```
 
 若本專案對你有幫助，歡迎點一顆 **Star** ⭐！授權條款：[MIT](../../LICENSE)。
+
+---
+
+## 社群交流
+
+* **加入 Discord 社群**：[![Join Discord](https://img.shields.io/badge/Discord-加入社群-5865F2?logo=discord&logoColor=white)](https://discord.gg/X2KjFsBKq) — https://discord.gg/X2KjFsBKq

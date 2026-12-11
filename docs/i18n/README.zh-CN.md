@@ -205,9 +205,15 @@ flowchart TD
 
 ## 兼容性与测试
 
-全宿主兼容矩阵见 [docs/compatibility.md](../compatibility.md)。运行全套 56 项零依赖测试：
+全宿主兼容矩阵见 [docs/compatibility.md](../compatibility.md)。运行全套 60 项零依赖测试：
 ```sh
 python3 -m unittest discover -s tests -v
 ```
+
+---
+
+## 社区与交流
+
+* **加入 Discord 交流群**：[![Join Discord](https://img.shields.io/badge/Discord-加入社区交流-5865F2?logo=discord&logoColor=white)](https://discord.gg/X2KjFsBKq) — https://discord.gg/X2KjFsBKq
 
 如果 **24 Billys** 让你的 AI 协作更清醒、更好用，欢迎点一颗 **Star** ⭐！许可证：[MIT](../../LICENSE)。

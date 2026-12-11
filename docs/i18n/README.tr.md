@@ -191,3 +191,9 @@ python3 -m unittest discover -s tests -v
 ```
 
 Proje işinize yaradıysa **Star** ⭐ vermeyi unutmayın! Lisans: [MIT](../../LICENSE).
+
+---
+
+## Topluluk
+
+* **Discord Topluluğuna Katıl**: [![Join Discord](https://img.shields.io/badge/Discord-Kat%C4%B1l-5865F2?logo=discord&logoColor=white)](https://discord.gg/X2KjFsBKq) — https://discord.gg/X2KjFsBKq
