@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../../LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB.svg)](https://www.python.org/)
 [![Dependencies: Zero](https://img.shields.io/badge/零依赖-Python标准库%20%2B%20SQLite-2ea44f.svg)](#为什么选择-24-billys)
-[![Tests: 56 Passing](https://img.shields.io/badge/测试-56%20项全通过-2ea44f.svg)](#兼容性与测试)
+[![Tests: 59 Passing](https://img.shields.io/badge/测试-59%20项全通过-2ea44f.svg)](#兼容性与测试)
 [![Agents](https://img.shields.io/badge/全主流宿主-Antigravity%20%7C%20Claude%20%7C%20Codex%20%7C%20Cursor%20%7C%20Trae%20%7C%20OpenCode%20%7C%20Kimi%20%7C%20Hermes-6f42c1.svg)](../compatibility.md)
 
 [English](../../README.md) | **简体中文** | [繁體中文](./README.zh-TW.md) | [日本語](./README.ja.md) | [한국어](./README.ko.md) | [Español](./README.es.md) | [Türkçe](./README.tr.md) | [Русский](./README.ru.md) | [Tiếng Việt](./README.vi.md)
@@ -22,6 +22,24 @@
 
 > **别再把 UI 审美讨论、数据库迁移、测试用例和推广文案全糊进同一个越写越笨的聊天窗口了。**
 > 一个项目，一支会成长的团队；每个专家独立上下文，全主流 Agent 工具无缝互通。
+
+---
+
+## 「聚光灯」实时可视化看板（`billy ui`）
+
+直观看到当前哪个专家站在 **“聚光灯（The Spot）”** 下干活、结构化交接光束如何在 **Claude Code · Codex · Antigravity · Cursor** 之间无缝接力，以及 SQLite 里的私有记忆如何被 RBAC 严格隔离——**纯 Python 标准库驱动（零 npm、零 React、零外部 CDN）**。
+
+<p align="center">
+  <img src="../../assets/spotlight-demo.gif" alt="24 Billys 聚光灯实时可视化看板演示" width="100%" />
+</p>
+
+```sh
+# 零风险一键体验跨宿主交互演练沙箱（不污染当前项目）：
+./billy ui --demo
+
+# 实时监控你当前项目的 .billy/ 团队动态（每 1.5 秒自动同步，纯只读本地服务）：
+billy ui
+```
 
 ---
 
@@ -130,7 +148,8 @@ flowchart TD
 | `billy route --task "<任务>"` | 零成本本地路由：评估角色匹配度与分裂建议 |
 | `billy brief <角色> --task "<任务>" [--handoff <ID>] [--budget 2500]` | 按预算拼装 6 段式干净 Subagent 聚光灯简报 |
 | `billy finish <角色> --task "..." --outcome "..." [--to <下一角色>] [--deliverable ...] [--decision ...] [--risk ...] [--next-action ...] [--remember ...] [--remember-shared ...] [--learn ...] [--complete-handoff <ID>] [--sid ...] [--turn ...]` | 退场一键收尾：关旧交接、发新交接、写总结记忆与真实对话 ID |
-| `billy dashboard [--out-md <路径>] [--out-html <路径>]` | 生成终端 / Markdown / 独立 HTML 团队看板 |
+| `billy ui [--port 4242] [--demo] [--no-open]` | 启动零依赖「聚光灯（The Spot）」本地实时可视化看板（`--demo` 启动跨宿主交互演练沙箱） |
+| `billy dashboard [--out-md <路径>] [--out-html <路径>]` | 生成终端 / Markdown / 可离线交互的聚光灯 HTML 快照 |
 | `billy migrate-v1` | 手动无损迁移旧版 v1 数据 |
 
 <details>

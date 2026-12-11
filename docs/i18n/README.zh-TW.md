@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../../LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB.svg)](https://www.python.org/)
 [![Dependencies: Zero](https://img.shields.io/badge/零依賴-Python標準庫%20%2B%20SQLite-2ea44f.svg)](#為什麼選擇-24-billys)
-[![Tests: 56 Passing](https://img.shields.io/badge/測試-56%20項全通過-2ea44f.svg)](#相容性與測試)
+[![Tests: 59 Passing](https://img.shields.io/badge/測試-59%20項全通過-2ea44f.svg)](#相容性與測試)
 [![Agents](https://img.shields.io/badge/全主流宿主-Antigravity%20%7C%20Claude%20%7C%20Codex%20%7C%20Cursor%20%7C%20Trae%20%7C%20OpenCode%20%7C%20Kimi%20%7C%20Hermes-6f42c1.svg)](../compatibility.md)
 
 [English](../../README.md) | [简体中文](./README.zh-CN.md) | **繁體中文** | [日本語](./README.ja.md) | [한국어](./README.ko.md) | [Español](./README.es.md) | [Türkçe](./README.tr.md) | [Русский](./README.ru.md) | [Tiếng Việt](./README.vi.md)
@@ -22,6 +22,22 @@
 
 > **別再把 UI 審美討論、資料庫遷移、測試案例和推廣文案全塞進同一個越寫越鈍的聊天視窗了。**
 > 一個專案，一支會成長的團隊；每位專家獨立上下文，全主流 Agent 工具無縫互通。
+
+
+---
+
+## 「聚光燈」即時視覺化看板（`billy ui`）
+
+純 Python 標準庫驅動（零 npm、零 React、零外部 CDN），即時查看聚光燈人格、跨宿主交接光束與 RBAC 記憶隔離。
+
+<p align="center">
+  <img src="../../assets/spotlight-demo.gif" alt="24 Billys Live Spotlight Visualizer" width="100%" />
+</p>
+
+```sh
+./billy ui --demo   # Interactive multi-host walkthrough (isolated sandbox)
+billy ui            # Live local monitor for your project .billy/
+```
 
 ---
 

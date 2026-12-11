@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../../LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB.svg)](https://www.python.org/)
 [![Dependencies: Zero](https://img.shields.io/badge/Phụ%20thuộc-Không%20(Stdlib%20%2B%20SQLite)-2ea44f.svg)](#vì-sao-chọn-24-billys)
-[![Tests: 56 Passing](https://img.shields.io/badge/Kiểm%20thử-56%20đạt-2ea44f.svg)](#tương-thích-và-kiểm-thử)
+[![Tests: 59 Passing](https://img.shields.io/badge/Kiểm%20thử-59%20đạt-2ea44f.svg)](#tương-thích-và-kiểm-thử)
 [![Agents](https://img.shields.io/badge/Hỗ%20trợ-Antigravity%20%7C%20Claude%20%7C%20Codex%20%7C%20Cursor%20%7C%20Trae%20%7C%20OpenCode%20%7C%20Kimi%20%7C%20Hermes-6f42c1.svg)](../compatibility.md)
 
 [English](../../README.md) | [简体中文](./README.zh-CN.md) | [繁體中文](./README.zh-TW.md) | [日本語](./README.ja.md) | [한국어](./README.ko.md) | [Español](./README.es.md) | [Türkçe](./README.tr.md) | [Русский](./README.ru.md) | **Tiếng Việt**
@@ -22,6 +22,22 @@ Lấy cảm hứng từ *24 nhân cách của Billy Milligan*, **24 Billys** tra
 
 > **Đừng nhồi nhét thẩm mỹ UI, migration cơ sở dữ liệu, checklist QA và nội dung marketing vào chung một khung chat ngày càng nhiễu loạn nữa.**
 > Một dự án. Một đội ngũ biết tự trưởng thành. Ngữ cảnh sạch cho mọi chuyên gia. Dùng chung xuyên suốt mọi AI Coding Agent phổ biến.
+
+
+---
+
+## Trình trực quan hóa Spotlight trực tiếp (`billy ui`)
+
+Chỉ dùng thư viện chuẩn Python (không npm, không React, không CDN): theo dõi The Spot, luồng bàn giao và bộ nhớ cô lập RBAC theo thời gian thực.
+
+<p align="center">
+  <img src="../../assets/spotlight-demo.gif" alt="24 Billys Live Spotlight Visualizer" width="100%" />
+</p>
+
+```sh
+./billy ui --demo   # Interactive multi-host walkthrough (isolated sandbox)
+billy ui            # Live local monitor for your project .billy/
+```
 
 ---
 

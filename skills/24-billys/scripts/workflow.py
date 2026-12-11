@@ -1,7 +1,6 @@
 """High-level Billy v2 workflow engine: route, token-budgeted Subagent brief, atomic finish, and dashboard."""
 from __future__ import annotations
 
-import html
 import re
 from pathlib import Path
 from uuid import uuid4
@@ -266,13 +265,19 @@ def brief(
         "\n".join(exit_lines),
     ]
     markdown = "\n\n".join(s for s in sections if s.strip()) + "\n"
-    sessions.log_event(ctx, db, "brief", role_id, {"task": task, "handoff_id": active_handoff["id"] if active_handoff else None})
+    est_tokens = _approx_tokens(markdown)
+    sessions.log_event(ctx, db, "brief", role_id, {
+        "task": task,
+        "handoff_id": active_handoff["id"] if active_handoff else None,
+        "estimated_tokens": est_tokens,
+        "budget_tokens": budget,
+    })
 
     return {
         "role": {"id": role_id, "name": card["name"], "model_hint": card["model_hint"]},
         "task": task,
         "handoff_id": active_handoff["id"] if active_handoff else None,
-        "estimated_tokens": _approx_tokens(markdown),
+        "estimated_tokens": est_tokens,
         "budget_tokens": budget,
         "memory_ids": [m["id"] for m in (shared_mems[:6] + private_mems[:8])],
         "brief_markdown": markdown,
@@ -480,37 +485,11 @@ def dashboard(ctx: scope.Scope, db, out_md: str | None = None, out_html: str | N
         written["markdown_path"] = str(p)
 
     if out_html:
-        cards_html = []
-        for r in role_stats:
-            skills_badges = "".join(f"<span class='tag'>{html.escape(s)}</span>" for s in r["skills"]) or "<span class='muted'>无</span>"
-            cards_html.append(
-                f"<div class='card'><div class='row'><h3>{html.escape(r['name'])}</h3>"
-                f"<span class='badge {html.escape(r['status'])}'>{html.escape(r['status'])}</span></div>"
-                f"<p class='muted'>{html.escape(r['scope_do'] or '默认协调与执行')}</p>"
-                f"<p class='quote'>{html.escape(r['personality'][:160])}</p>"
-                f"<div class='meta'>记忆: {r['private_memories']} 私有 / {r['shared_memories']} 共享</div>"
-                f"<div class='tags'>{skills_badges}</div></div>"
-            )
-        handoff_rows = "".join(
-            f"<li><strong>#{h['id']}</strong> [{html.escape(h['status'])}] {html.escape(h['from_name'])} → "
-            f"{html.escape(h['to_name'])}: <b>{html.escape(h['task_title'])}</b> — {html.escape(h['summary'])}</li>"
-            for h in recent_handoffs
-        ) or "<li class='muted'>暂无交接记录</li>"
-        doc = (
-            "<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'>"
-            "<title>24 Billys 团队看板</title><style>"
-            "body{font-family:system-ui,-apple-system,sans-serif;max-width:1040px;margin:32px auto;padding:0 20px;background:#0f1115;color:#e8ecf1;}"
-            "h1,h2{font-weight:600;} .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px;margin:20px 0;}"
-            ".card{background:#181c23;border:1px solid #2a3140;border-radius:12px;padding:16px;} .row{display:flex;justify-content:space-between;align-items:center;}"
-            ".badge{font-size:12px;padding:2px 8px;border-radius:999px;background:#26342a;color:#7ee787;} .badge.dormant{background:#302b22;color:#d29922;}"
-            ".muted{color:#8b949e;font-size:13px;} .quote{font-size:13px;border-left:2px solid #3b82f6;padding-left:10px;color:#c9d1d9;}"
-            ".meta{font-size:12px;color:#9da7b3;margin-top:10px;} .tags{margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;}"
-            ".tag{font-size:11px;background:#212836;color:#79c0ff;padding:2px 8px;border-radius:6px;} ul{line-height:1.8;}"
-            "</style></head><body>"
-            f"<h1>24 Billys · 项目团队看板</h1><p class='muted'>{html.escape(ctx.project)}</p>"
-            f"<h2>角色花名册 ({len(role_stats)})</h2><div class='grid'>{''.join(cards_html)}</div>"
-            f"<h2>最近交接链路</h2><ul>{handoff_rows}</ul></body></html>"
-        )
+        import ui_server
+        import ui_state
+
+        state = ui_state.collect_state(ctx, db, demo=False)
+        doc = ui_server.render_html(state, live=False)
         p = Path(out_html).expanduser().resolve()
         scope.atomic(p, doc)
         written["html_path"] = str(p)

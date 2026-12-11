@@ -18,7 +18,8 @@ CLI 支持两种调用方式，底层完全等价：
 | `billy route --task "<任务>"` | `workflow.route` | 零成本本地路由：评估已有角色匹配度与分裂建议 |
 | `billy brief <角色> --task "<任务>" [--handoff ID] [--budget 2500]` | `workflow.brief` | 按 Token 预算拼装干净的 Subagent 聚光灯开工简报 |
 | `billy finish <角色> --task "..." --outcome "..." [--to <角色>] [--deliverable ...] [--risk ...] [--next-action ...] [--remember ...] [--remember-shared ...] [--complete-handoff ID] [--sid ...] [--turn ...]` | `workflow.finish` | 退场一键收尾：关旧交接、发新交接、写总结记忆、记真实对话 ID |
-| `billy dashboard [--out-md ...] [--out-html ...]` | `workflow.dashboard` | 输出项目角色团队与交接链路看板（Markdown / 独立 HTML） |
+| `billy ui [--port 4242] [--demo] [--no-open]` | —（本地实时服务） | 启动零依赖「聚光灯（The Spot）」实时可视化看板（`--demo` 启动跨宿主交互演练沙箱） |
+| `billy dashboard [--out-md ...] [--out-html ...]` | `workflow.dashboard` | 输出项目角色团队与交接链路看板（Markdown / 可离线交互的聚光灯 HTML 快照） |
 | `billy migrate-v1` | `scope.migrate_v1` | 手动触发将旧版 `.billy/skills/24-billys` 或 `.billy/hosts/*` 迁入统一 v2 库 |
 
 ---

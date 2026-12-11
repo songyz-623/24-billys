@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../../LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB.svg)](https://www.python.org/)
 [![Dependencies: Zero](https://img.shields.io/badge/의존성-제로%20(Python%20표준%20%2B%20SQLite)-2ea44f.svg)](#왜-24-billys인가)
-[![Tests: 56 Passing](https://img.shields.io/badge/테스트-56개%20통과-2ea44f.svg)](#호환성-및-테스트)
+[![Tests: 59 Passing](https://img.shields.io/badge/테스트-56개%20통과-2ea44f.svg)](#호환성-및-테스트)
 [![Agents](https://img.shields.io/badge/지원%20에이전트-Antigravity%20%7C%20Claude%20%7C%20Codex%20%7C%20Cursor%20%7C%20Trae%20%7C%20OpenCode%20%7C%20Kimi%20%7C%20Hermes-6f42c1.svg)](../compatibility.md)
 
 [English](../../README.md) | [简体中文](./README.zh-CN.md) | [繁體中文](./README.zh-TW.md) | [日本語](./README.ja.md) | **한국어** | [Español](./README.es.md) | [Türkçe](./README.tr.md) | [Русский](./README.ru.md) | [Tiếng Việt](./README.vi.md)
@@ -22,6 +22,22 @@
 
 > **UI 디자인, DB 마이그레이션, QA 체크리스트, 마케팅 카피를 하나의 오염된 채팅창에 몰아넣지 마세요.**
 > 프로젝트당 하나의 진화하는 팀. 모든 전문가에게 깨끗한 컨텍스트. 모든 주요 AI 에이전트 간 완벽한 공유.
+
+
+---
+
+## 라이브 스포트라이트 비주얼라이저 (`billy ui`)
+
+Python 표준 라이브러리만으로(npm·React·CDN 불필요) 스포트라이트 페르소나, 핸드오프 빔, RBAC 메모리 격리를 실시간으로 확인하세요.
+
+<p align="center">
+  <img src="../../assets/spotlight-demo.gif" alt="24 Billys Live Spotlight Visualizer" width="100%" />
+</p>
+
+```sh
+./billy ui --demo   # Interactive multi-host walkthrough (isolated sandbox)
+billy ui            # Live local monitor for your project .billy/
+```
 
 ---
 

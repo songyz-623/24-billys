@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../../LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB.svg)](https://www.python.org/)
 [![Dependencies: Zero](https://img.shields.io/badge/依存ゼロ-Python標準ライブラリ%20%2B%20SQLite-2ea44f.svg)](#なぜ-24-billys-なのか)
-[![Tests: 56 Passing](https://img.shields.io/badge/テスト-56%20件全合格-2ea44f.svg)](#互換性とテスト)
+[![Tests: 59 Passing](https://img.shields.io/badge/テスト-59%20件全合格-2ea44f.svg)](#互換性とテスト)
 [![Agents](https://img.shields.io/badge/対応エージェント-Antigravity%20%7C%20Claude%20%7C%20Codex%20%7C%20Cursor%20%7C%20Trae%20%7C%20OpenCode%20%7C%20Kimi%20%7C%20Hermes-6f42c1.svg)](../compatibility.md)
 
 [English](../../README.md) | [简体中文](./README.zh-CN.md) | [繁體中文](./README.zh-TW.md) | **日本語** | [한국어](./README.ko.md) | [Español](./README.es.md) | [Türkçe](./README.tr.md) | [Русский](./README.ru.md) | [Tiếng Việt](./README.vi.md)
@@ -22,6 +22,22 @@
 
 > **UI の美意識、DB マイグレーション、QA チェックリスト、営業コピーを 1 つの肥大化したチャットに詰め込むのはもう終わりにしましょう。**
 > 1 プロジェクトに 1 つの進化するチーム。専門家ごとにクリーンなコンテキスト。主要エージェント間でシームレスに共有。
+
+
+---
+
+## ライブスポットライトビジュアライザー（`billy ui`）
+
+Python 標準ライブラリのみ（npm・React・CDN 不要）で「ザ・スポット」上の人格、ハンドオフ、RBAC 記憶隔離をリアルタイム可視化。
+
+<p align="center">
+  <img src="../../assets/spotlight-demo.gif" alt="24 Billys Live Spotlight Visualizer" width="100%" />
+</p>
+
+```sh
+./billy ui --demo   # Interactive multi-host walkthrough (isolated sandbox)
+billy ui            # Live local monitor for your project .billy/
+```
 
 ---
 

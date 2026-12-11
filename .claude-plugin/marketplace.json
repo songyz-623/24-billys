@@ -7,7 +7,7 @@
   "plugins": [
     {
       "name": "24-billys",
-      "version": "2.0.1",
+      "version": "2.1.0",
       "description": "项目级多重人格 Agent 团队：动态分裂角色、Subagent 上下文隔离与交接、SQLite 总结性记忆、技能绑定与自生成闭环。",
       "source": "./",
       "skills": [

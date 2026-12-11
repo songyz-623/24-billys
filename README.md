@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB.svg)](https://www.python.org/)
 [![Dependencies: Zero](https://img.shields.io/badge/Dependencies-Zero%20(Stdlib%20%2B%20SQLite)-2ea44f.svg)](#why-24-billys)
-[![Tests: 56 Passing](https://img.shields.io/badge/Tests-56%20Passing-2ea44f.svg)](#compatibility--testing)
+[![Tests: 59 Passing](https://img.shields.io/badge/Tests-59%20Passing-2ea44f.svg)](#compatibility--testing)
 [![Agents](https://img.shields.io/badge/Agents-Antigravity%20%7C%20Claude%20%7C%20Codex%20%7C%20Cursor%20%7C%20Trae%20%7C%20OpenCode%20%7C%20Kimi%20%7C%20Hermes-6f42c1.svg)](docs/compatibility.md)
 
 **English** | [简体中文](./docs/i18n/README.zh-CN.md) | [繁體中文](./docs/i18n/README.zh-TW.md) | [日本語](./docs/i18n/README.ja.md) | [한국어](./docs/i18n/README.ko.md) | [Español](./docs/i18n/README.es.md) | [Türkçe](./docs/i18n/README.tr.md) | [Русский](./docs/i18n/README.ru.md) | [Tiếng Việt](./docs/i18n/README.vi.md)
@@ -22,6 +22,24 @@ Inspired by *The Minds of Billy Milligan*, **24 Billys** gives every project a d
 
 > **Stop cramming UI aesthetics, database migrations, QA checklists, and growth copy into one polluted chat window.**
 > One project. One evolving team. Clean context for every specialist. Works across every major AI coding agent.
+
+---
+
+## Live Spotlight Visualizer (`billy ui`)
+
+Watch your personas step into **The Spot**, fire structured handoffs across **Claude Code · Codex · Antigravity · Cursor**, and inspect **RBAC-isolated SQLite memories** in real time — powered by Python's built-in `http.server` (**zero npm, zero React, zero CDN**).
+
+<p align="center">
+  <img src="./assets/spotlight-demo.gif" alt="24 Billys Live Spotlight Visualizer — Claude Code, Codex, and Antigravity collaborating via .billy/" width="100%" />
+</p>
+
+```sh
+# Try an isolated interactive multi-host demo right now (never touches your repo):
+./billy ui --demo
+
+# Watch your real project's .billy/ team live (1.5s sync, read-only localhost):
+billy ui
+```
 
 ---
 
@@ -144,7 +162,8 @@ All commands work via **`billy <command>`**, **`python3 skills/24-billys/scripts
 | `billy route --task "<task>"` | Zero-LLM-cost local routing: scores existing roles, checks pending handoffs, and suggests summoning or splitting |
 | `billy brief <role> --task "<task>" [--handoff <id>] [--budget 2500]` | Assemble a clean, token-budgeted 6-part Subagent Briefing Packet with strict private-memory isolation |
 | `billy finish <role> --task "<task>" --outcome "<summary>" [--to <next_role>] [--deliverable "..."] [--decision "..."] [--risk "..."] [--next-action "..."] [--remember "..."] [--remember-shared "..."] [--learn "..."] [--complete-handoff <id>] [--sid "<conv_id>"] [--turn "<turn_id>"]` | Atomic exit: closes incoming handoff, emits next handoff, persists distilled private/shared memories, learns new methods, and records host session provenance |
-| `billy dashboard [--out-md <path>] [--out-html <path>]` | Export team overview to terminal, Markdown, or standalone HTML board |
+| `billy ui [--port 4242] [--demo] [--no-open]` | Launch the zero-dependency local Spotlight Live Visualizer (`--demo` starts an isolated multi-host walkthrough) |
+| `billy dashboard [--out-md <path>] [--out-html <path>]` | Export team overview to terminal, Markdown, or offline interactive Spotlight HTML snapshot |
 | `billy migrate-v1` | Manually trigger non-destructive migration from legacy v1 `.billy/` directories |
 
 <details>

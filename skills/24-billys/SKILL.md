@@ -107,6 +107,7 @@ billy finish "<角色名>" \
 * **休眠 / 唤醒**：`billy persona sleep|wake <角色名>`
 * **人格融合（Merge）**：发现两个职责重叠的角色时，用 `billy persona merge <源角色> <目标角色>` 无损合并记忆、授权与技能。
 * **跨项目带走老搭档**：用 `billy persona export <角色名>` 导出成熟角色及 `portable` 通用品味记忆到 `~/.billy/library/`，新项目用 `billy persona import <角色名>` 一键召回。
-* **团队看板**：`billy dashboard --out-html .billy/dashboard.html` 一键生成角色花名册与交接链路概览。
+* **聚光灯实时可视化看板（`billy ui`）**：运行 `billy ui` 启动零依赖本地实时看板（观察当前站上聚光灯的人格、交接光束、RBAC 记忆隔离与跨宿主溯源）；运行 `billy ui --demo` 可一键启动隔离的跨宿主交互演练沙箱。
+* **静态团队看板**：`billy dashboard --out-html .billy/dashboard.html` 一键导出同款可离线打开的聚光灯交互快照。
 
 完整参数与 JSON 协议见 [commands.md](references/commands.md)。

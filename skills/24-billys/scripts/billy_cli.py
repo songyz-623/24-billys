@@ -29,6 +29,7 @@ import scope
 import sessions
 import skill_cards
 import store
+import ui_server
 import workflow
 
 ROLE_OPS = {
@@ -233,6 +234,13 @@ def _build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("dashboard", help="生成项目比利团队可视化看板（Markdown / HTML）")
     sp.add_argument("--out-md", default=None, help="导出 Markdown 路径")
     sp.add_argument("--out-html", default=None, help="导出独立 HTML 看板路径")
+
+    # ui (live Spotlight visualizer)
+    sp = sub.add_parser("ui", help="启动零依赖「聚光灯（The Spot）」本地实时可视化看板")
+    sp.add_argument("--port", type=int, default=None, help="本地监听端口（默认 4242，被占用时自动顺延）")
+    sp.add_argument("--host-addr", default="127.0.0.1", help="监听地址（默认 127.0.0.1）")
+    sp.add_argument("--demo", action="store_true", help="启动隔离的跨宿主交互演练沙箱（不污染当前项目）")
+    sp.add_argument("--no-open", action="store_true", help="仅启动服务，不自动打开浏览器")
 
     # persona
     per = sub.add_parser("persona", help="角色全生命周期管理")
@@ -614,6 +622,16 @@ def main(argv: list[str] | None = None) -> int:
         if not args.cmd:
             parser.print_help()
             return 0
+        if args.cmd == "ui":
+            return ui_server.serve(
+                cwd=args.project,
+                host=args.host,
+                bind_host=args.host_addr,
+                port=args.port if args.port is not None else 4242,
+                strict_port=args.port is not None,
+                demo=args.demo,
+                open_browser=not args.no_open,
+            )
         op, data = _dispatch_cli(args)
         result = execute(op, data, cwd=args.project, host=args.host)
     except SystemExit as exc:

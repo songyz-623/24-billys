@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../../LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB.svg)](https://www.python.org/)
 [![Dependencies: Zero](https://img.shields.io/badge/Зависимости-Ноль%20(Stdlib%20%2B%20SQLite)-2ea44f.svg)](#почему-24-billys)
-[![Tests: 56 Passing](https://img.shields.io/badge/Тесты-56%20пройдено-2ea44f.svg)](#совместимость-и-тесты)
+[![Tests: 59 Passing](https://img.shields.io/badge/Тесты-59%20пройдено-2ea44f.svg)](#совместимость-и-тесты)
 [![Agents](https://img.shields.io/badge/Агенты-Antigravity%20%7C%20Claude%20%7C%20Codex%20%7C%20Cursor%20%7C%20Trae%20%7C%20OpenCode%20%7C%20Kimi%20%7C%20Hermes-6f42c1.svg)](../compatibility.md)
 
 [English](../../README.md) | [简体中文](./README.zh-CN.md) | [繁體中文](./README.zh-TW.md) | [日本語](./README.ja.md) | [한국어](./README.ko.md) | [Español](./README.es.md) | [Türkçe](./README.tr.md) | **Русский** | [Tiếng Việt](./README.vi.md)
@@ -22,6 +22,22 @@
 
 > **Хватит смешивать UI-эстетику, миграции БД, чек-листы QA и маркетинговые тексты в одном перегруженном окне чата.**
 > Один проект. Одна растущая команда. Чистый контекст для каждого специалиста. Работает во всех популярных AI-агентах.
+
+
+---
+
+## Визуализатор «The Spot» в реальном времени (`billy ui`)
+
+Только стандартная библиотека Python (без npm, React и CDN): наблюдайте за прожектором, передачами задач и RBAC-изоляцией памяти вживую.
+
+<p align="center">
+  <img src="../../assets/spotlight-demo.gif" alt="24 Billys Live Spotlight Visualizer" width="100%" />
+</p>
+
+```sh
+./billy ui --demo   # Interactive multi-host walkthrough (isolated sandbox)
+billy ui            # Live local monitor for your project .billy/
+```
 
 ---
 
