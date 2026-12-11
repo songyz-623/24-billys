@@ -12,9 +12,9 @@ CLI 支持两种调用方式，底层完全等价：
 
 | CLI 命令 | JSON 操作名 | 作用 |
 | :--- | :--- | :--- |
-| `billy init [--split-mode ask\|auto] [--style pragmatic\|balanced\|immersive]` | `scope.enable` | 初始化项目 `.billy/`，自动无损迁移旧版 v1 数据 |
+| `billy init [--split-mode ask\|auto] [--style pragmatic\|balanced\|immersive] [--lang auto\|en\|zh-CN\|...]` | `scope.enable` | 初始化项目 `.billy/`（支持设置 9 国语言偏好，自动无损迁移旧版 v1 数据） |
 | `billy status` | `status` | 查看项目角色数、有效记忆、待办交接、草稿技能与检索模式 |
-| `billy config [--split-mode ...] [--style ...] [--budget 2500]` | `scope.config` | 查看或更新 `.billy/config.json` |
+| `billy config [--split-mode ...] [--style ...] [--lang ...] [--budget 2500]` | `scope.config` | 查看或更新 `.billy/config.json` |
 | `billy route --task "<任务>"` | `workflow.route` | 零成本本地路由：评估已有角色匹配度与分裂建议 |
 | `billy brief <角色> --task "<任务>" [--handoff ID] [--budget 2500]` | `workflow.brief` | 按 Token 预算拼装干净的 Subagent 聚光灯开工简报 |
 | `billy finish <角色> --task "..." --outcome "..." [--to <角色>] [--deliverable ...] [--risk ...] [--next-action ...] [--remember ...] [--remember-shared ...] [--complete-handoff ID] [--sid ...] [--turn ...]` | `workflow.finish` | 退场一键收尾：关旧交接、发新交接、写总结记忆、记真实对话 ID |
@@ -30,8 +30,8 @@ CLI 支持两种调用方式，底层完全等价：
 | :--- | :--- | :--- |
 | `billy persona list` | `role.list` | 列出所有角色（活跃/休眠、触发词、技能） |
 | `billy persona show <角色>` | `role.show` | 查看完整角色卡（背景、能力、边界、性格、技能） |
-| `billy persona create <职业> [--do ...] [--dont ...] [--personality ...] [--ability ...] [--trigger ...]` | `role.ensure` | 创建或复用稳定职业角色（自动拦截任务名伪角色） |
-| `billy persona edit <角色> [--background ...] [--do ...] [--dont ...] [--trigger ...] [--model-hint ...]` | `role.edit` | 调教角色背景、职责边界、触发词或模型提示 |
+| `billy persona create <职业> [--do ...] [--dont ...] [--personality ...] [--ability ...] [--trigger ...] [--avatar ...]` | `role.ensure` | 创建或复用稳定职业角色（自动匹配像素形象，也可用 `--avatar` 指定） |
+| `billy persona edit <角色> [--background ...] [--do ...] [--dont ...] [--trigger ...] [--model-hint ...] [--avatar ...]` | `role.edit` | 调教角色背景、职责边界、触发词、模型提示或像素形象 |
 | `billy persona personality <角色> "<性格>"` | `role.personality` | 手动设定角色性格 |
 | `billy persona rename <角色> <新职业名>` | `role.rename` | 保留原 ID 与全部历史，修正角色职业名 |
 | `billy persona learn <角色> "<方法>" [--sid ...]` | `role.learn` | 向角色卡追加通用工作方法 |

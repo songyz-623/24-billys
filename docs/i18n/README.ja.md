@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../../LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB.svg)](https://www.python.org/)
 [![Dependencies: Zero](https://img.shields.io/badge/依存ゼロ-Python標準ライブラリ%20%2B%20SQLite-2ea44f.svg)](#なぜ-24-billys-なのか)
-[![Tests: 59 Passing](https://img.shields.io/badge/テスト-59%20件全合格-2ea44f.svg)](#互換性とテスト)
+[![Tests: 60 Passing](https://img.shields.io/badge/テスト-60%20件全合格-2ea44f.svg)](#互換性とテスト)
 [![Agents](https://img.shields.io/badge/対応エージェント-Antigravity%20%7C%20Claude%20%7C%20Codex%20%7C%20Cursor%20%7C%20Trae%20%7C%20OpenCode%20%7C%20Kimi%20%7C%20Hermes-6f42c1.svg)](../compatibility.md)
 
 [English](../../README.md) | [简体中文](./README.zh-CN.md) | [繁體中文](./README.zh-TW.md) | **日本語** | [한국어](./README.ko.md) | [Español](./README.es.md) | [Türkçe](./README.tr.md) | [Русский](./README.ru.md) | [Tiếng Việt](./README.vi.md)

@@ -28,10 +28,11 @@ HOST_PATTERN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
 DEFAULT_CONFIG = {
     "version": 2,
+    "lang": "auto",                # "auto" or one of 9 supported languages (en/zh-CN/zh-TW/ja/ko/es/tr/ru/vi)
     "split_mode": "ask",           # "ask" (confirm before splitting) | "auto" (split directly)
     "style": "balanced",           # "pragmatic" | "balanced" | "immersive"
     "brief_budget_tokens": 2500,   # soft token budget for Subagent briefing assembly
-    "max_active_roles": 24,
+    "max_active_roles": 0,         # 0 = unlimited active personas
     "consolidate_threshold": 50,
 }
 
@@ -232,7 +233,16 @@ def load_config(ctx: Scope) -> dict:
 
 
 def save_config(ctx: Scope, updates: dict) -> dict:
+    import i18n
+
     cfg = load_config(ctx)
+    if "lang" in updates:
+        raw_lang = updates["lang"]
+        if raw_lang != "auto":
+            norm = i18n.normalize_lang(raw_lang)
+            if not norm:
+                raise Error("invalid_lang")
+            updates = dict(updates, lang=norm)
     if "split_mode" in updates and updates["split_mode"] not in ("ask", "auto"):
         raise Error("invalid_split_mode")
     if "style" in updates and updates["style"] not in ("pragmatic", "balanced", "immersive"):
@@ -244,7 +254,7 @@ def save_config(ctx: Scope, updates: dict) -> dict:
         updates = dict(updates, brief_budget_tokens=val)
     if "max_active_roles" in updates:
         val = int(updates["max_active_roles"])
-        if val < 1 or val > 200:
+        if val < 0 or val > 500:
             raise Error("invalid_max_active_roles")
         updates = dict(updates, max_active_roles=val)
     if "consolidate_threshold" in updates:
@@ -269,7 +279,7 @@ def materialize(ctx: Scope) -> None:
 
 
 def enable(mode: str = "project", root: str | Path | None = None, *, host: str | None = None,
-           split_mode: str | None = None, style: str | None = None) -> Scope:
+           split_mode: str | None = None, style: str | None = None, lang: str | None = None) -> Scope:
     resolved_host = host_id(host)
     target = Path(root or Path.cwd()).resolve()
     if mode not in ("global", "project") or not target.is_dir():
@@ -290,6 +300,8 @@ def enable(mode: str = "project", root: str | Path | None = None, *, host: str |
             updates["split_mode"] = split_mode
         if style is not None:
             updates["style"] = style
+        if lang is not None:
+            updates["lang"] = lang
         if updates:
             save_config(ctx, updates)
     return ctx

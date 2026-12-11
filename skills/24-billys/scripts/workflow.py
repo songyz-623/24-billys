@@ -111,7 +111,10 @@ def route(ctx: scope.Scope, db, task: str) -> dict:
             "role_name": specialists[0]["name"],
             "reason": f"命中已有角色「{specialists[0]['name']}」({', '.join(specialists[0]['signals'])})",
         }
-    elif suggested_split and len([c for c in all_cards if c["status"] == "active"]) < cfg["max_active_roles"]:
+    elif suggested_split and (
+        cfg.get("max_active_roles", 0) <= 0
+        or len([c for c in all_cards if c["status"] == "active"]) < cfg["max_active_roles"]
+    ):
         recommendation = {
             "decision": "propose_split" if cfg["split_mode"] == "ask" else "auto_split",
             "occupation": suggested_split["occupation"],

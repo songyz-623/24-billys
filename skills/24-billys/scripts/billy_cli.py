@@ -29,7 +29,6 @@ import scope
 import sessions
 import skill_cards
 import store
-import ui_server
 import workflow
 
 ROLE_OPS = {
@@ -64,6 +63,7 @@ def execute(op: str, data: dict, *, cwd: str | None = None, host: str | None = N
             host=host or data.get("host"),
             split_mode=data.get("split_mode"),
             style=data.get("style"),
+            lang=data.get("lang"),
         )
     else:
         ctx = scope.resolve(cwd=cwd, host=host)
@@ -192,6 +192,7 @@ def _build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--mode", choices=("project", "global"), default="project")
     sp.add_argument("--split-mode", choices=("ask", "auto"), default=None)
     sp.add_argument("--style", choices=("pragmatic", "balanced", "immersive"), default=None)
+    sp.add_argument("--lang", default=None, help="语言偏好 (auto|en|zh-CN|zh-TW|ja|ko|es|tr|ru|vi)")
     sp.add_argument("--no-migrate", action="store_true")
 
     sub.add_parser("status", help="查看当前项目比利状态")
@@ -199,6 +200,7 @@ def _build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("config", help="查看或修改项目配置")
     sp.add_argument("--split-mode", choices=("ask", "auto"), default=None)
     sp.add_argument("--style", choices=("pragmatic", "balanced", "immersive"), default=None)
+    sp.add_argument("--lang", default=None, help="语言偏好 (auto|en|zh-CN|zh-TW|ja|ko|es|tr|ru|vi)")
     sp.add_argument("--budget", type=int, default=None)
     sp.add_argument("--max-roles", type=int, default=None)
 
@@ -259,6 +261,7 @@ def _build_parser() -> argparse.ArgumentParser:
     s.add_argument("--ability", action="append", default=[])
     s.add_argument("--trigger", action="append", default=None)
     s.add_argument("--model-hint", choices=("inherit", "fast", "strong"), default="inherit")
+    s.add_argument("--avatar", default="", help="可选像素形象代号或部件组合，如 designer 或 beret+glasses+quill")
     s.add_argument("--origin-sid", default=None)
 
     s = psub.add_parser("edit", help="调教角色背景、边界或触发词")
@@ -268,6 +271,7 @@ def _build_parser() -> argparse.ArgumentParser:
     s.add_argument("--dont", dest="scope_dont", default=None)
     s.add_argument("--trigger", action="append", default=None)
     s.add_argument("--model-hint", choices=("inherit", "fast", "strong"), default=None)
+    s.add_argument("--avatar", default=None, help="设置或清空像素形象代号/部件组合")
 
     s = psub.add_parser("personality", help="直接设置角色性格")
     s.add_argument("role")
@@ -437,6 +441,8 @@ def _dispatch_cli(args: argparse.Namespace) -> tuple[str, dict]:
             data["split_mode"] = args.split_mode
         if args.style:
             data["style"] = args.style
+        if args.lang:
+            data["lang"] = args.lang
         return "scope.enable", data
     if cmd == "status":
         return "status", {}
@@ -446,6 +452,8 @@ def _dispatch_cli(args: argparse.Namespace) -> tuple[str, dict]:
             data["split_mode"] = args.split_mode
         if args.style:
             data["style"] = args.style
+        if args.lang:
+            data["lang"] = args.lang
         if args.budget is not None:
             data["brief_budget_tokens"] = args.budget
         if args.max_roles is not None:
@@ -483,13 +491,14 @@ def _dispatch_cli(args: argparse.Namespace) -> tuple[str, dict]:
                 "personality": args.personality, "scope_do": args.scope_do,
                 "scope_dont": args.scope_dont, "abilities": args.ability,
                 "triggers": args.trigger, "model_hint": args.model_hint,
-                "origin_sid": args.origin_sid,
+                "avatar": args.avatar, "origin_sid": args.origin_sid,
             }
         if sc == "edit":
             return "role.edit", {
                 "id": args.role, "background": args.background,
                 "scope_do": args.scope_do, "scope_dont": args.scope_dont,
                 "triggers": args.trigger, "model_hint": args.model_hint,
+                "avatar": args.avatar,
             }
         if sc == "personality":
             return "role.personality", {"id": args.role, "personality": args.text}
@@ -623,6 +632,8 @@ def main(argv: list[str] | None = None) -> int:
             parser.print_help()
             return 0
         if args.cmd == "ui":
+            import ui_server
+
             return ui_server.serve(
                 cwd=args.project,
                 host=args.host,

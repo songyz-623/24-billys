@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../../LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB.svg)](https://www.python.org/)
 [![Dependencies: Zero](https://img.shields.io/badge/零依赖-Python标准库%20%2B%20SQLite-2ea44f.svg)](#为什么选择-24-billys)
-[![Tests: 59 Passing](https://img.shields.io/badge/测试-59%20项全通过-2ea44f.svg)](#兼容性与测试)
+[![Tests: 60 Passing](https://img.shields.io/badge/测试-60%20项全通过-2ea44f.svg)](#兼容性与测试)
 [![Agents](https://img.shields.io/badge/全主流宿主-Antigravity%20%7C%20Claude%20%7C%20Codex%20%7C%20Cursor%20%7C%20Trae%20%7C%20OpenCode%20%7C%20Kimi%20%7C%20Hermes-6f42c1.svg)](../compatibility.md)
 
 [English](../../README.md) | **简体中文** | [繁體中文](./README.zh-TW.md) | [日本語](./README.ja.md) | [한국어](./README.ko.md) | [Español](./README.es.md) | [Türkçe](./README.tr.md) | [Русский](./README.ru.md) | [Tiếng Việt](./README.vi.md)
@@ -25,9 +25,9 @@
 
 ---
 
-## 「聚光灯」实时可视化看板（`billy ui`）
+## 「聚光灯」像素剧场可视化看板（`billy ui`）
 
-直观看到当前哪个专家站在 **“聚光灯（The Spot）”** 下干活、结构化交接光束如何在 **Claude Code · Codex · Antigravity · Cursor** 之间无缝接力，以及 SQLite 里的私有记忆如何被 RBAC 严格隔离——**纯 Python 标准库驱动（零 npm、零 React、零外部 CDN）**。
+直观看到当前哪个像素小人站在 **“聚光灯（The Spot）”** 下执勤、8-bit 像素信封如何传递结构化交接单，以及 SQLite 里的**人格独家记忆**如何被严格隔离——**纯 Python 标准库驱动（零 npm、零 React、零外部 CDN、内置 9 国语言切换与 46,000+ 像素形象拼装组合）**。
 
 <p align="center">
   <img src="../../assets/spotlight-demo.gif" alt="24 Billys 聚光灯实时可视化看板演示" width="100%" />

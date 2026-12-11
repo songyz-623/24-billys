@@ -1,4 +1,4 @@
-"""Zero-dependency local HTTP server & cinema-grade Spotlight Visualizer ('The Spot') for 24 Billys v2.1."""
+"""Zero-dependency local HTTP server & Retro Pixel-Noir Spotlight Visualizer ('The Spot') for 24 Billys."""
 from __future__ import annotations
 
 import json
@@ -22,179 +22,269 @@ HTML_TEMPLATE = r"""<!doctype html>
 <title>24 Billys — The Spot</title>
 <style>
 :root{
-  --bg:#07090f; --bg2:#0c101a; --panel:#101522; --panel2:#151c2d;
-  --border:rgba(148,163,184,.15); --border-hi:rgba(245,185,66,.45);
-  --text:#eef2f8; --muted:#8c9ab0; --dim:#5d6b82;
-  --gold:#f5b942; --cyan:#38bdf8; --emerald:#34d399; --violet:#a78bfa; --rose:#fb7185;
-  --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
-  --sans:system-ui,-apple-system,"Segoe UI",Roboto,Inter,"PingFang SC","Microsoft YaHei",sans-serif;
+  --void:#070911;
+  --panel:#0e1322;
+  --panel-hi:#151c32;
+  --inset:#090c17;
+  --border:#283352;
+  --border-light:#445582;
+  --gold:#f5c451;
+  --gold-dim:#8b6a1e;
+  --cyan:#38e8ff;
+  --emerald:#36f199;
+  --rose:#ff5c7c;
+  --violet:#b78bfa;
+  --text:#f0f4ff;
+  --muted:#8f9db8;
+  --dim:#596682;
+  --px-font:ui-monospace,"SF Mono",Menlo,Monaco,Consolas,"Courier New",monospace;
+  --sans:system-ui,-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans JP","Noto Sans KR",sans-serif;
 }
-*{box-sizing:border-box;margin:0;padding:0;}
-html,body{height:100%;background:radial-gradient(ellipse at 32% 0%,#161c2e 0%,#07090f 62%);color:var(--text);font-family:var(--sans);-webkit-font-smoothing:antialiased;}
-body{display:flex;flex-direction:column;overflow-x:hidden;}
+*{box-sizing:border-box;margin:0;padding:0;border-radius:0!important;}
+html,body{
+  height:100%;
+  background:var(--void);
+  color:var(--text);
+  font-family:var(--sans);
+  image-rendering:pixelated;
+}
+body{
+  display:flex;flex-direction:column;overflow-x:hidden;
+  background-image:
+    linear-gradient(rgba(56,232,255,.024) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(56,232,255,.024) 1px,transparent 1px);
+  background-size:16px 16px;
+}
+
 .topbar{
-  height:56px;padding:0 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;
-  background:rgba(10,13,22,.85);backdrop-filter:blur(12px);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:20;
+  height:54px;padding:0 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;
+  background:#0a0e1b;border-bottom:2px solid var(--border);box-shadow:0 4px 0 #000;position:sticky;top:0;z-index:20;
 }
 .brand{display:flex;align-items:center;gap:10px;min-width:0;}
-.brand-dot{width:10px;height:10px;border-radius:50%;background:var(--gold);box-shadow:0 0 14px var(--gold);}
-.brand h1{font-size:15px;font-weight:700;letter-spacing:.04em;white-space:nowrap;}
-.brand h1 span{color:var(--gold);font-weight:600;}
-.pill{
-  display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;
-  font-size:11.5px;font-family:var(--mono);background:rgba(255,255,255,.04);border:1px solid var(--border);color:var(--muted);white-space:nowrap;
+.brand-sq{
+  width:13px;height:13px;background:var(--gold);border:2px solid #fff3c4;
+  box-shadow:2px 2px 0 #000;flex-shrink:0;
 }
-.pill.live{border-color:rgba(52,211,153,.35);color:#6ee7b7;background:rgba(52,211,153,.08);}
-.pill.demo{border-color:rgba(245,185,66,.4);color:#fcd34d;background:rgba(245,185,66,.1);}
-.pulse{width:7px;height:7px;border-radius:50%;background:currentColor;animation:blink 1.6s infinite;}
-@keyframes blink{0%,100%{opacity:1;transform:scale(1);}50%{opacity:.35;transform:scale(.8);}}
-.hosts{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
-.host-chip{
-  display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:600;
-  background:rgba(255,255,255,.04);border:1px solid var(--border);color:var(--text);
+.brand h1{
+  font-family:var(--px-font);font-size:15px;font-weight:800;letter-spacing:.08em;white-space:nowrap;
+  text-shadow:2px 2px 0 #000;
 }
-.host-dot{width:7px;height:7px;border-radius:50%;}
-.top-actions{display:flex;align-items:center;gap:8px;}
-.btn{
-  cursor:pointer;border:1px solid var(--border);background:rgba(255,255,255,.04);color:var(--text);
-  padding:5px 11px;border-radius:8px;font-size:12px;font-weight:600;transition:.15s;display:inline-flex;align-items:center;gap:6px;
+.px-tag{
+  display:inline-flex;align-items:center;gap:6px;padding:3px 9px;
+  font-family:var(--px-font);font-size:11px;font-weight:700;letter-spacing:.04em;
+  background:var(--panel-hi);border:2px solid var(--border);color:var(--muted);
+  box-shadow:2px 2px 0 #000;white-space:nowrap;
 }
-.btn:hover{border-color:rgba(255,255,255,.28);background:rgba(255,255,255,.08);}
-.btn.primary{border-color:rgba(245,185,66,.5);background:rgba(245,185,66,.14);color:#fde68a;}
-.btn.primary:hover{background:rgba(245,185,66,.22);}
-.btn.active{border-color:var(--cyan);color:#bae6fd;background:rgba(56,189,248,.14);}
+.px-tag.live{border-color:var(--emerald);color:var(--emerald);background:#0b1f1a;}
+.px-tag.demo{border-color:var(--gold);color:#ffe484;background:#221a09;}
+.blink-sq{width:7px;height:7px;background:currentColor;animation:step-blink 1s steps(2,end) infinite;}
+@keyframes step-blink{0%{opacity:1;}100%{opacity:0.2;}}
 
+.top-actions{display:flex;align-items:center;gap:8px;}
+.px-btn,.px-select{
+  cursor:pointer;font-family:var(--px-font);font-size:11.5px;font-weight:700;letter-spacing:.04em;
+  padding:5px 11px;background:var(--panel-hi);color:var(--text);
+  border:2px solid var(--border-light);box-shadow:3px 3px 0 #000;outline:none;
+}
+.px-btn:hover,.px-select:hover{border-color:var(--cyan);color:#fff;}
+.px-btn:active{transform:translate(2px,2px);box-shadow:1px 1px 0 #000;}
+.px-btn.gold{background:#291f0a;border-color:var(--gold);color:#ffe484;}
+.px-btn.gold:hover{background:#3a2b0d;}
+.px-btn.active{background:#0e2536;border-color:var(--cyan);color:var(--cyan);}
+.px-select option{background:#0e1322;color:#f0f4ff;}
+
+/* Clean Minimal KPI Strip — Title + Value only, zero micro-copy noise */
 .kpis{
-  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding:12px 20px 0;
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding:12px 18px 0;
 }
 .kpi{
-  background:linear-gradient(180deg,rgba(22,29,46,.85),rgba(14,19,31,.9));
-  border:1px solid var(--border);border-radius:12px;padding:11px 14px;display:flex;flex-direction:column;gap:4px;
+  background:var(--panel);border:2px solid var(--border);box-shadow:4px 4px 0 #000;
+  padding:10px 14px;display:flex;flex-direction:column;justify-content:center;gap:6px;position:relative;
 }
-.kpi-label{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600;}
+.kpi::before{
+  content:"";position:absolute;top:0;left:0;right:0;height:2px;background:rgba(255,255,255,.06);
+}
+.kpi-label{
+  font-family:var(--px-font);font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;
+  color:var(--muted);font-weight:700;
+}
 .kpi-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;}
-.kpi-val{font-size:21px;font-weight:700;font-family:var(--mono);letter-spacing:-.02em;}
-.kpi-sub{font-size:11.5px;color:var(--muted);}
-.bar-track{height:5px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:4px;}
-.bar-fill{height:100%;border-radius:99px;background:linear-gradient(90deg,var(--emerald),var(--gold));transition:width .4s ease;}
+.kpi-val{
+  font-family:var(--px-font);font-size:22px;font-weight:800;letter-spacing:.02em;
+  text-shadow:2px 2px 0 #000;color:var(--text);white-space:nowrap;flex-shrink:0;
+}
+.kpi-val.gold{color:var(--gold);}
+.kpi-val.cyan{color:var(--cyan);}
+.kpi-val.emerald{color:var(--emerald);}
+.kpi-sub{font-size:11.5px;color:var(--muted);font-family:var(--px-font);white-space:nowrap;}
+.px-bar{
+  height:8px;background:#070a13;border:2px solid var(--border);display:flex;padding:1px;
+}
+.px-bar-fill{height:100%;background:repeating-linear-gradient(90deg,var(--gold) 0 6px,#c99420 6px 8px);}
 
+/* Main Stage + Inspector */
 .main{
-  flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.32fr) minmax(360px,0.92fr);
-  gap:14px;padding:12px 20px 16px;
+  flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.38fr) minmax(355px,0.88fr);
+  gap:14px;padding:12px 18px 16px;
 }
 .stage-card,.inspector{
-  background:linear-gradient(180deg,rgba(16,21,34,.92),rgba(10,14,24,.96));
-  border:1px solid var(--border);border-radius:14px;display:flex;flex-direction:column;min-height:510px;overflow:hidden;
+  background:var(--panel);border:2px solid var(--border);box-shadow:5px 5px 0 #000;
+  display:flex;flex-direction:column;min-height:515px;overflow:hidden;
 }
 .stage-head{
-  padding:11px 15px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:9px 14px;border-bottom:2px solid var(--border);background:#0b101d;
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
 }
-.stage-title{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);display:flex;align-items:center;gap:8px;}
-.stage-title strong{color:var(--gold);}
-.stage-wrap{position:relative;flex:1;min-height:360px;display:flex;align-items:center;justify-content:center;overflow:hidden;
-  background:radial-gradient(circle at 50% 48%,rgba(245,185,66,.09) 0%,rgba(56,189,248,.03) 34%,transparent 68%),
-  linear-gradient(rgba(148,163,184,.04) 1px,transparent 1px),
-  linear-gradient(90deg,rgba(148,163,184,.04) 1px,transparent 1px);
-  background-size:100% 100%,32px 32px,32px 32px;
+.stage-title{
+  font-family:var(--px-font);font-size:12px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--gold);text-shadow:2px 2px 0 #000;
 }
-svg#arena{width:100%;height:100%;max-height:470px;display:block;user-select:none;}
-.node-group{cursor:pointer;transition:transform .25s ease;}
-.node-group:hover .node-ring{stroke-width:3;}
-.spot-halo{animation:halo 2.8s ease-in-out infinite;transform-origin:center;transform-box:fill-box;}
-@keyframes halo{0%,100%{opacity:.45;transform:scale(1);}50%{opacity:.9;transform:scale(1.06);}}
-.beam-flow{stroke-dasharray:7 7;animation:flow 1.2s linear infinite;}
-@keyframes flow{to{stroke-dashoffset:-28;}}
+.stage-wrap{
+  position:relative;flex:1;min-height:365px;display:flex;align-items:center;justify-content:center;
+  overflow:hidden;background:#06080f;
+}
+svg#arena{width:100%;height:100%;max-height:480px;display:block;user-select:none;shape-rendering:crispEdges;}
+.node-group{cursor:pointer;}
+.node-group:hover .plate{stroke:#ffffff;}
+
+/* Tasteful Retro 8-Bit / 16-Bit Animations */
+.hero-bob{animation:hero-bob 0.9s steps(2,end) infinite;}
+@keyframes hero-bob{0%{transform:translateY(0);}100%{transform:translateY(-4px);}}
+.idle-bob{animation:idle-bob 2.2s steps(2,end) infinite;}
+@keyframes idle-bob{0%{transform:translateY(0);}100%{transform:translateY(-2px);}}
+.frame-a{animation:swap-a 1.8s steps(1,end) infinite;}
+.frame-b{animation:swap-b 1.8s steps(1,end) infinite;}
+@keyframes swap-a{0%,72%{opacity:1;}73%,100%{opacity:0;}}
+@keyframes swap-b{0%,72%{opacity:0;}73%,100%{opacity:1;}}
+.cursor-bob{animation:cur-bob 0.72s steps(2,end) infinite;}
+@keyframes cur-bob{0%{transform:translateY(0);}100%{transform:translateY(-5px);}}
+.lamp-pulse{animation:lamp-flicker 2.6s steps(3,end) infinite;}
+@keyframes lamp-flicker{0%,100%{opacity:1;}50%{opacity:.86;}}
+.ring-pulse{animation:ring-pop 1.6s steps(2,end) infinite;}
+@keyframes ring-pop{0%{opacity:.95;}100%{opacity:.62;}}
+.zzz-1{animation:zzz-rise 2.2s steps(4,end) infinite;}
+.zzz-2{animation:zzz-rise 2.2s steps(4,end) 1.1s infinite;}
+@keyframes zzz-rise{0%{transform:translate(0,0);opacity:.9;}100%{transform:translate(8px,-14px);opacity:.15;}}
+.dust-fall{animation:dust 3.4s steps(7,end) infinite;}
+@keyframes dust{0%{transform:translate(0,0);opacity:.75;}100%{transform:translate(4px,34px);opacity:.1;}}
+.spark-twinkle{animation:spark 0.7s steps(2,end) infinite;}
+@keyframes spark{0%{opacity:1;}100%{opacity:0.2;}}
+.beam-march{stroke-dasharray:8 6;animation:march .85s steps(4,end) infinite;}
+@keyframes march{to{stroke-dashoffset:-28;}}
+.spot-enter{animation:enter-drop 0.28s steps(3,end) 1;}
+@keyframes enter-drop{0%{transform:translateY(-10px);opacity:.6;}100%{transform:translateY(0);opacity:1;}}
 
 .ticker{
-  padding:10px 14px;border-top:1px solid var(--border);background:rgba(6,8,14,.75);
+  padding:10px 14px;border-top:2px solid var(--border);background:#070a14;
   display:flex;align-items:center;gap:10px;font-size:12.5px;min-height:42px;
 }
 .ticker-badge{
-  padding:2px 8px;border-radius:6px;font-family:var(--mono);font-size:11px;font-weight:700;
-  background:rgba(245,185,66,.16);color:#fde68a;border:1px solid rgba(245,185,66,.35);white-space:nowrap;
+  padding:2px 8px;font-family:var(--px-font);font-size:11px;font-weight:800;
+  background:#291f0a;color:#ffe484;border:2px solid var(--gold);white-space:nowrap;
 }
-.ticker-text{color:#dce4f2;line-height:1.4;flex:1;}
+.ticker-text{color:#e6edff;line-height:1.4;flex:1;}
 
-.replay-bar{
-  padding:8px 14px;border-top:1px solid var(--border);background:rgba(13,18,30,.9);
+.replay-bar,.roster-bar{
+  padding:8px 14px;border-top:2px solid var(--border);background:#0b101d;
   display:flex;align-items:center;gap:6px;flex-wrap:wrap;
 }
+.roster-bar{background:#080c17;padding:6px 14px;}
+.roster-lbl{font-family:var(--px-font);font-size:10px;font-weight:800;color:var(--dim);letter-spacing:.06em;margin-right:2px;}
 .step-pill{
-  cursor:pointer;padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:600;
-  border:1px solid var(--border);background:rgba(255,255,255,.03);color:var(--muted);transition:.15s;
+  cursor:pointer;padding:4px 9px;font-family:var(--px-font);font-size:11px;font-weight:700;
+  border:2px solid var(--border);background:var(--panel);color:var(--muted);box-shadow:2px 2px 0 #000;
 }
-.step-pill:hover{color:var(--text);border-color:rgba(255,255,255,.25);}
-.step-pill.active{background:rgba(245,185,66,.18);border-color:var(--gold);color:#fef08a;}
+.step-pill:hover{color:var(--text);border-color:var(--border-light);}
+.step-pill.active{background:#2c210a;border-color:var(--gold);color:#ffe484;}
 
-.tabs{display:flex;border-bottom:1px solid var(--border);padding:0 12px;gap:4px;background:rgba(255,255,255,.015);}
+/* Inspector Tabs & Cards */
+.tabs{display:flex;border-bottom:2px solid var(--border);background:#0b101d;padding:0 12px;gap:6px;}
 .tab{
-  cursor:pointer;padding:11px 12px;font-size:12.5px;font-weight:600;color:var(--muted);
-  border-bottom:2px solid transparent;transition:.15s;display:flex;align-items:center;gap:6px;
+  cursor:pointer;padding:10px 12px;font-family:var(--px-font);font-size:12px;font-weight:700;
+  color:var(--muted);border-bottom:3px solid transparent;display:flex;align-items:center;gap:6px;
 }
 .tab:hover{color:var(--text);}
 .tab.active{color:var(--gold);border-bottom-color:var(--gold);}
-.tab-cnt{font-family:var(--mono);font-size:10.5px;padding:1px 6px;border-radius:999px;background:rgba(255,255,255,.07);color:var(--muted);}
-.tab.active .tab-cnt{background:rgba(245,185,66,.16);color:#fde68a;}
+.tab-cnt{
+  font-family:var(--px-font);font-size:10px;padding:1px 5px;background:#192238;
+  border:1px solid var(--border);color:var(--muted);
+}
+.tab.active .tab-cnt{border-color:var(--gold-dim);color:#ffe484;background:#291f0a;}
 
-.panel-body{flex:1;overflow-y:auto;padding:14px 15px;display:flex;flex-direction:column;gap:12px;}
+.panel-body{flex:1;overflow-y:auto;padding:13px 14px;display:flex;flex-direction:column;gap:11px;}
 .card{
-  background:rgba(255,255,255,.025);border:1px solid var(--border);border-radius:10px;padding:11px 12px;
+  background:var(--inset);border:2px solid var(--border);box-shadow:3px 3px 0 #000;padding:11px 12px;
 }
-.role-hdr{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;}
-.role-name{display:flex;align-items:center;gap:9px;font-size:16px;font-weight:700;}
-.avatar{
-  width:30px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center;
-  font-weight:800;font-size:13px;color:#090b10;
+.role-hdr{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;}
+.role-name{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:800;}
+.avatar-box{
+  width:42px;height:42px;background:#0c1120;border:2px solid var(--border-light);
+  box-shadow:2px 2px 0 #000;display:flex;align-items:center;justify-content:center;flex-shrink:0;
 }
-.badge{font-size:10.5px;font-family:var(--mono);padding:2px 8px;border-radius:999px;font-weight:700;text-transform:uppercase;}
-.badge.active{background:rgba(52,211,153,.14);color:#6ee7b7;border:1px solid rgba(52,211,153,.35);}
-.badge.dormant{background:rgba(148,163,184,.12);color:#94a3b8;border:1px solid rgba(148,163,184,.25);}
-.badge.pending{background:rgba(245,185,66,.16);color:#fcd34d;border:1px solid rgba(245,185,66,.4);}
-.badge.done{background:rgba(52,211,153,.13);color:#6ee7b7;border:1px solid rgba(52,211,153,.3);}
-.quote{font-size:12.5px;color:#cbd5e1;border-left:2px solid var(--gold);padding-left:10px;line-height:1.5;margin:6px 0;}
-.sec-lbl{font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--dim);font-weight:700;margin-bottom:5px;}
-.bound-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px;}
-.bound{padding:8px 10px;border-radius:8px;font-size:12px;line-height:1.45;}
-.bound.do{background:rgba(52,211,153,.07);border:1px solid rgba(52,211,153,.22);color:#d1fae5;}
-.bound.dont{background:rgba(251,113,133,.07);border:1px solid rgba(251,113,133,.22);color:#ffe4e6;}
-.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px;}
-.chip{font-size:11px;padding:2px 8px;border-radius:6px;background:rgba(56,189,248,.1);border:1px solid rgba(56,189,248,.22);color:#bae6fd;}
-.chip.neutral{background:rgba(255,255,255,.05);border-color:var(--border);color:#cbd5e1;}
+.badge{
+  font-size:10px;font-family:var(--px-font);padding:2px 7px;font-weight:800;text-transform:uppercase;
+  border:2px solid var(--border);
+}
+.badge.active{background:#0b261c;color:var(--emerald);border-color:var(--emerald);}
+.badge.dormant{background:#181e2e;color:#94a3b8;border-color:#475569;}
+.badge.pending{background:#291f0a;color:var(--gold);border-color:var(--gold);}
+.badge.done{background:#0b261c;color:var(--emerald);border-color:var(--emerald);}
 
-.search-row{display:flex;gap:8px;align-items:center;}
+.quote{
+  font-size:12.5px;color:#d6e0f5;border-left:3px solid var(--gold);
+  padding:5px 0 5px 10px;line-height:1.5;margin:6px 0;background:rgba(245,196,81,.04);
+}
+.sec-lbl{
+  font-family:var(--px-font);font-size:10px;text-transform:uppercase;letter-spacing:.08em;
+  color:var(--dim);font-weight:800;margin-bottom:5px;
+}
+.bound-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px;}
+.bound{padding:8px 9px;font-size:12px;line-height:1.45;border:2px solid;}
+.bound.do{background:#091f18;border-color:#1f6f52;color:#c9fae2;}
+.bound.dont{background:#240d15;border-color:#7c243a;color:#ffd4de;}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;}
+.chip{
+  font-family:var(--px-font);font-size:10.5px;padding:2px 7px;background:#0d2136;
+  border:1px solid #2b648f;color:#a5e9ff;
+}
+.chip.neutral{background:#131a2e;border-color:var(--border);color:#cfd9f0;}
+
 .search-input{
-  flex:1;background:rgba(7,9,15,.85);border:1px solid var(--border);border-radius:8px;padding:7px 11px;
-  color:var(--text);font-size:12.5px;outline:none;
+  width:100%;background:#060912;border:2px solid var(--border);padding:7px 10px;
+  color:var(--text);font-family:var(--px-font);font-size:12px;outline:none;box-shadow:inset 2px 2px 0 #000;
 }
 .search-input:focus{border-color:var(--gold);}
-.rbac-banner{
-  font-size:11.5px;padding:7px 10px;border-radius:8px;background:rgba(56,189,248,.08);
-  border:1px solid rgba(56,189,248,.25);color:#bae6fd;display:flex;justify-content:space-between;align-items:center;gap:8px;
+.rbac-bar{
+  font-family:var(--px-font);font-size:11.5px;padding:6px 10px;background:#0c1c2e;
+  border:2px solid #26608a;color:#a9e6ff;display:flex;justify-content:space-between;align-items:center;gap:8px;
 }
-.filter-row{display:flex;gap:5px;flex-wrap:wrap;}
+.filter-row{display:flex;gap:6px;flex-wrap:wrap;}
 .mem-card{
-  background:rgba(255,255,255,.025);border:1px solid var(--border);border-radius:9px;padding:9px 11px;
-  display:flex;flex-direction:column;gap:5px;
+  background:var(--inset);border:2px solid var(--border);box-shadow:3px 3px 0 #000;
+  padding:9px 11px;display:flex;flex-direction:column;gap:5px;
 }
 .mem-top{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;}
-.mem-meta{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:10.5px;font-family:var(--mono);}
-.vis{padding:1px 6px;border-radius:5px;font-weight:700;}
-.vis.private{background:rgba(251,113,133,.14);color:#fda4af;}
-.vis.shared{background:rgba(167,139,250,.16);color:#ddd6fe;}
-.vis.public{background:rgba(52,211,153,.14);color:#6ee7b7;}
-.imp{padding:1px 5px;border-radius:4px;background:rgba(245,185,66,.16);color:#fde68a;font-weight:700;}
-.mem-body{font-size:12.5px;line-height:1.48;color:#e6edf7;}
+.mem-meta{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:10px;font-family:var(--px-font);}
+.vis{padding:1px 6px;font-weight:800;border:1px solid;}
+.vis.private{background:#290e18;border-color:var(--rose);color:#ff9db0;}
+.vis.shared{background:#1f1436;border-color:var(--violet);color:#dfd0ff;}
+.vis.public{background:#0b261c;border-color:var(--emerald);color:#8af7c3;}
+.imp{padding:1px 5px;background:#291f0a;border:1px solid var(--gold);color:#ffe484;font-weight:800;}
+.mem-body{font-size:12.5px;line-height:1.48;color:#edf2ff;}
 .mem-cond{font-size:11.5px;color:var(--muted);}
-.prov{font-size:10.5px;font-family:var(--mono);color:var(--dim);}
+.prov{font-size:10px;font-family:var(--px-font);color:var(--dim);}
 
 .ho-card{
-  background:rgba(255,255,255,.025);border:1px solid var(--border);border-radius:10px;padding:10px 12px;
-  display:flex;flex-direction:column;gap:6px;
+  background:var(--inset);border:2px solid var(--border);box-shadow:3px 3px 0 #000;
+  padding:10px 12px;display:flex;flex-direction:column;gap:6px;
 }
-.ho-card.highlight{border-color:var(--gold);background:rgba(245,185,66,.06);}
-.ho-route{font-size:12.5px;font-weight:700;display:flex;align-items:center;justify-content:space-between;gap:8px;}
-.ho-list{padding-left:16px;font-size:11.8px;color:#cbd5e1;line-height:1.5;}
-.feed-item{font-size:11.5px;font-family:var(--mono);color:var(--muted);padding:6px 8px;border-left:2px solid var(--border);display:flex;justify-content:space-between;gap:8px;}
+.ho-card.highlight{border-color:var(--gold);background:#17130a;}
+.ho-route{font-family:var(--px-font);font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.ho-list{padding-left:16px;font-size:11.8px;color:#d2dcf2;line-height:1.5;}
+.feed-item{
+  font-size:11px;font-family:var(--px-font);color:var(--muted);padding:5px 8px;
+  border-left:3px solid var(--border-light);display:flex;justify-content:space-between;gap:8px;
+}
 
 @media (max-width:1020px){
   .kpis{grid-template-columns:repeat(2,minmax(0,1fr));}
@@ -205,58 +295,58 @@ svg#arena{width:100%;height:100%;max-height:470px;display:block;user-select:none
 <body>
 <header class="topbar">
   <div class="brand">
-    <span class="brand-dot"></span>
-    <h1>24 BILLYS <span>// THE SPOT</span></h1>
-    <span id="proj-pill" class="pill">project</span>
-    <span id="mode-pill" class="pill live"><span class="pulse"></span><span id="mode-txt">LIVE</span></span>
+    <span class="brand-sq"></span>
+    <h1>24 BILLYS</h1>
+    <span id="proj-pill" class="px-tag">project</span>
+    <span id="mode-pill" class="px-tag live"><span class="blink-sq"></span><span id="mode-txt">LIVE</span></span>
   </div>
-  <div id="hosts-bar" class="hosts"></div>
   <div class="top-actions">
-    <button id="replay-btn" class="btn primary" style="display:none">▶ Replay</button>
-    <button id="lang-btn" class="btn">中文</button>
+    <button id="replay-btn" class="px-btn gold" style="display:none">▶ PLAY</button>
+    <select id="lang-sel" class="px-select" aria-label="Language"></select>
   </div>
 </header>
 
 <section class="kpis">
   <div class="kpi">
     <div class="kpi-label" data-i18n="kpi_roles">Active Personas</div>
-    <div class="kpi-row"><span id="k-roles" class="kpi-val">0</span><span id="k-roles-sub" class="kpi-sub"></span></div>
+    <div class="kpi-row"><span id="k-roles" class="kpi-val gold">0</span><span id="k-roles-sub" class="kpi-sub"></span></div>
   </div>
   <div class="kpi">
-    <div class="kpi-label" data-i18n="kpi_budget">Spotlight Brief Budget</div>
-    <div class="kpi-row"><span id="k-budget" class="kpi-val">0 tok</span><span id="k-budget-sub" class="kpi-sub"></span></div>
-    <div class="bar-track"><div id="k-budget-bar" class="bar-fill" style="width:0%"></div></div>
+    <div class="kpi-label" data-i18n="kpi_budget">Brief Budget</div>
+    <div class="kpi-row"><span id="k-budget" class="kpi-val cyan">0</span><span id="k-budget-sub" class="kpi-sub"></span></div>
+    <div class="px-bar"><div id="k-budget-bar" class="px-bar-fill" style="width:0%"></div></div>
   </div>
   <div class="kpi">
-    <div class="kpi-label" data-i18n="kpi_shield">Context Isolation Shield</div>
-    <div class="kpi-row"><span id="k-shield" class="kpi-val">0</span><span id="k-shield-sub" class="kpi-sub"></span></div>
+    <div class="kpi-label" data-i18n="kpi_exclusive">Exclusive Memory</div>
+    <div class="kpi-row"><span id="k-excl" class="kpi-val emerald">0</span></div>
   </div>
   <div class="kpi">
-    <div class="kpi-label" data-i18n="kpi_mem">SQLite Memory &amp; Handoffs</div>
-    <div class="kpi-row"><span id="k-mem" class="kpi-val">0</span><span id="k-mem-sub" class="kpi-sub"></span></div>
+    <div class="kpi-label" data-i18n="kpi_mem">Memory / Handoff</div>
+    <div class="kpi-row"><span id="k-mem" class="kpi-val">0 / 0</span></div>
   </div>
 </section>
 
 <main class="main">
   <section class="stage-card">
     <div class="stage-head">
-      <div class="stage-title"><strong data-i18n="stage_tag">THE SPOT</strong> <span data-i18n="stage_sub">· Live Persona &amp; Handoff Arena</span></div>
-      <div id="stage-meta" class="pill">FTS5 · WAL</div>
+      <div class="stage-title" data-i18n="stage_tag">THE SPOT</div>
+      <div id="stage-meta" class="px-tag">ASK</div>
     </div>
     <div class="stage-wrap">
       <svg id="arena" viewBox="0 0 760 440" preserveAspectRatio="xMidYMid meet"></svg>
     </div>
     <div class="ticker">
-      <span id="ticker-host" class="ticker-badge">CLI</span>
+      <span id="ticker-role" class="ticker-badge">BILLY</span>
       <div id="ticker-text" class="ticker-text"></div>
     </div>
+    <div id="roster-bar" class="roster-bar" style="display:none"></div>
     <div id="replay-bar" class="replay-bar" style="display:none"></div>
   </section>
 
   <aside class="inspector">
     <div class="tabs">
       <div class="tab active" data-tab="persona"><span data-i18n="tab_persona">Persona</span></div>
-      <div class="tab" data-tab="memory"><span data-i18n="tab_memory">Memory Vault</span><span id="cnt-mem" class="tab-cnt">0</span></div>
+      <div class="tab" data-tab="memory"><span data-i18n="tab_memory">Memory</span><span id="cnt-mem" class="tab-cnt">0</span></div>
       <div class="tab" data-tab="handoffs"><span data-i18n="tab_handoffs">Handoffs</span><span id="cnt-ho" class="tab-cnt">0</span></div>
     </div>
     <div id="panel-body" class="panel-body"></div>
@@ -266,7 +356,7 @@ svg#arena{width:100%;height:100%;max-height:470px;display:block;user-select:none
 <script>
 const IS_LIVE = __IS_LIVE__;
 let STATE = __INITIAL_STATE__;
-let LANG = "en";
+let LANG = STATE.lang || "en";
 let ACTIVE_TAB = "persona";
 let SELECTED_ROLE = (STATE.spotlight && STATE.spotlight.role_id) || "role_billy";
 let MEM_FILTER = "all";
@@ -274,120 +364,254 @@ let MEM_QUERY = "";
 let REMOTE_SEARCH = null;
 let REPLAY_IDX = -1;
 let REPLAY_TIMER = null;
+let LAST_SPOT_ROLE = null;
 
-const I18N = {
-  en: {
-    kpi_roles: "Active Personas",
-    kpi_budget: "Spotlight Brief Budget",
-    kpi_shield: "Context Isolation Shield",
-    kpi_mem: "SQLite Memory & Handoffs",
-    stage_tag: "THE SPOT",
-    stage_sub: "· Live Persona & Handoff Arena",
-    tab_persona: "Persona",
-    tab_memory: "Memory Vault",
-    tab_handoffs: "Handoffs",
-    in_spot: "IN THE SPOT",
-    dormant: "dormant",
-    active: "active",
-    bg: "Background",
-    personality: "Personality & Taste",
-    boundaries: "Scope Boundaries",
-    do_lbl: "DO",
-    dont_lbl: "DON'T",
-    abilities: "Learned Abilities",
-    skills: "Bound Skills",
-    no_skills: "No role-bound skills yet",
-    rbac_view: "RBAC View as",
-    walled: "private memories walled off",
-    search_ph: "FTS5 search visible memories...",
-    all: "All",
-    priv: "Private",
-    shared: "Peer Shared",
-    pub: "Public",
-    deliverables: "Deliverables",
-    decisions: "Decisions",
-    risks: "Risks",
-    next_act: "Next Action",
-    feed_hdr: "Live Audit Stream",
-    empty_mem: "No memories visible to this persona for current filter.",
-    empty_ho: "No handoffs recorded yet.",
-    play: "▶ Replay",
-    pause: "⏸ Pause",
-    demo_mode: "DEMO",
-    live_mode: "LIVE · 1.5s",
-    snap_mode: "SNAPSHOT",
-  },
-  zh: {
-    kpi_roles: "活跃人格团队",
-    kpi_budget: "聚光灯简报预算",
-    kpi_shield: "上下文隔离护盾",
-    kpi_mem: "SQLite 记忆与交接",
-    stage_tag: "聚光灯舞台",
-    stage_sub: "· 实时人格调度与交接链路",
-    tab_persona: "角色名片",
-    tab_memory: "记忆保险库",
-    tab_handoffs: "交接与日志",
-    in_spot: "聚光灯执勤中",
-    dormant: "休眠",
-    active: "活跃",
-    bg: "角色背景",
-    personality: "性格与工作品味",
-    boundaries: "职责边界",
-    do_lbl: "核心职责",
-    dont_lbl: "严禁越界",
-    abilities: "已沉淀能力",
-    skills: "专属绑定技能",
-    no_skills: "暂未绑定专属技能",
-    rbac_view: "当前权限视角",
-    walled: "条他人私有记忆已隔离",
-    search_ph: "FTS5 检索当前角色可见记忆...",
-    all: "全部",
-    priv: "私有",
-    shared: "定向共享",
-    pub: "项目公开",
-    deliverables: "交付物",
-    decisions: "关键决策",
-    risks: "风险项",
-    next_act: "下一棒建议",
-    feed_hdr: "实时事件流",
-    empty_mem: "该角色在当前筛选条件下暂无可见记忆。",
-    empty_ho: "暂无交接记录。",
-    play: "▶ 演练回放",
-    pause: "⏸ 暂停",
-    demo_mode: "演练模式",
-    live_mode: "实时同步 · 1.5s",
-    snap_mode: "静态快照",
-  }
-};
-
-function t(k){ return (I18N[LANG] && I18N[LANG][k]) || I18N.en[k] || k; }
+function t(k){
+  const bundles = STATE.i18n || {};
+  return (bundles[LANG] && bundles[LANG][k]) || (bundles.en && bundles.en[k]) || k;
+}
 function esc(s){
   return String(s == null ? "" : s)
     .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
     .replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+}
+function displayName(r){
+  if (!r) return "";
+  if (r.is_master && (r.name === "比利" || r.name === "Billy")) return t("master_name");
+  return r.name;
+}
+
+/* ============================================================================
+   Modular 12x14 Retro RPG Pixel Paper-Doll Engine (46,000+ Unique Personas!)
+   Layers composed cleanly top-to-bottom: Body -> Outfit -> Hair -> Eyes -> Prop
+   ============================================================================ */
+const BASE_BODY = [
+  "............",
+  "............",
+  "...SSSSSS...",
+  "..SSSSSSSS..",
+  "..SSsSSsSS..",
+  "...SSSSSS...",
+  "...CCCCCC...",
+  "..CCCCCCCC..",
+  ".SSCCCCCCSS.",
+  "...CCCCCC...",
+  "...cc..cc...",
+  "...cc..cc...",
+  "...cc..cc...",
+  "..BBB..BBB.."
+];
+
+const OUTFIT_LAYERS = {
+  trench: [
+    "............","............","............","............","............","............",
+    "..CCcAAcCC..",".CCCcAAcCCC.",".CCcCCCCcCC.",".SScCCCCcSS.","..CcCCCCcC..","...CC..CC...",
+    "............","............"
+  ],
+  hoodie: [
+    "............","............","............","............","............","..hCCCCCCCh.",
+    ".CCCcAAcCCC.",".CCcAAAAcCC.",".SScCCCCcSS.","...CCCCCC...","............","............",
+    "............","............"
+  ],
+  blazer: [
+    "............","............","............","............","............","...SSGGSS...",
+    "..CCcGGcCC..",".CCCcCCcCCC.",".CCcCCCCcCC.",".SScCCCCcSS.","...CCCCCC...","............",
+    "............","............"
+  ],
+  scarf: [
+    "............","............","............","............","............","..ccAAAAcc..",
+    ".CCCcCCcCCC.",".CCcCCCCcCC.",".SScCCCCcSS.","...CCCCCC...","............","............",
+    "............","............"
+  ],
+  vest: [
+    "............","............","............","............","............","...CCCCCC...",
+    ".CCCcAAcCCC.",".CCcCCCCcCC.",".SScCCCCcSS.","...CCCCCC...","............","............",
+    "............","............"
+  ],
+  labcoat: [
+    "............","............","............","............","............","...GGccGG...",
+    ".GGGcAAcGGG.",".GGcGGGGcGG.",".SScGGGGcSS.","..GGcGGcGG..","..GG....GG..","............",
+    "............","............"
+  ],
+  sweater: [
+    "............","............","............","............","............","...cccccc...",
+    ".CCcCCCCcCC.",".CCcAAAAcCC.",".SScCCCCcSS.","...CCCCCC...","............","............",
+    "............","............"
+  ]
+};
+
+const HAIR_LAYERS = {
+  messy:    ["...HHHHHH...","..HHHHHHHH..","..HH....HH.."],
+  parted:   ["...HHHHHH...","..HHHHHHHH..","..H......H.."],
+  bob:      ["..HHHHHHHH..",".HHHHHHHHHH.",".HH......HH.",".H........H.",".H........H."],
+  ponytail: ["...HHHHHH...","..HHHHHHHHh.","..H......Hhh","..........h."],
+  spiky:    ["..H.H..H.H..",".HHHHHHHHHH.","..H......H.."],
+  beret:    ["..hhhhhhh...",".hhhhhhhhh..","..HH....HH.."],
+  cap:      ["..hhhhhhhh..",".hhhhhhhhhA.","..HH....HH.."],
+  hood:     ["..hHHHHHHh..",".hHHHHHHHHh.",".hH......Hh."],
+  beanie:   ["...hhhhhh...","..hhhhhhhh..","..AAhhhhAA.."],
+  headband: ["...HHHHHH...","..hhhhhhhh..","..H......H.."]
+};
+
+const EYE_LAYERS = {
+  plain:          { a: { 3: "...E....E..." }, b: { 3: "...s....s..." } },
+  shades:         { a: { 3: "..EEEGEE...." }, b: { 3: "..EGEEGE...." } },
+  square_glasses: { a: { 3: ".HEGESSGEGH." }, b: { 3: ".HGGESSGGGH." } },
+  round_glasses:  { a: { 3: "..GEsSSsEG.." }, b: { 3: "..GGsSSsGG.." } },
+  visor:          { a: { 3: "..hGGGGGGh.." }, b: { 3: "..hGAAAAAh.." } }
+};
+
+const PROP_LAYERS = {
+  none:      {},
+  palette:   { 7:"..........A.", 8:".........AA.", 9:".........A.." },
+  blueprint: { 7:"..........A.", 8:".........AA.", 9:".........AA." },
+  terminal:  { 7:".....AA.....", 8:"....AAAA...." },
+  magnifier: { 6:"..........G.", 7:".........GG.", 8:".........GG.", 9:".........c.." },
+  shield:    { 6:"....AAAA....", 7:"....AAAA....", 8:"....AAAA....", 9:".....AA....." },
+  megaphone: { 6:"..........A.", 7:".........AA.", 8:".........AA." },
+  clipboard: { 6:".........AA.", 7:".........AA.", 8:".........AA." },
+  briefcase: { 8:".........cc.", 9:"........cAAc", 10:"........cccc" },
+  chart:     { 6:".........AG.", 7:".........AA.", 8:".........AA." },
+  quill:     { 5:"..........A.", 6:".........AG.", 7:".........A..", 8:"........A..." },
+  mug:       { 7:".........GG.", 8:".........GA.", 9:".........GG." }
+};
+
+function mergeLayer(base, overlay){
+  const out = base.slice();
+  if (!overlay) return out;
+  if (Array.isArray(overlay)) {
+    for (let r = 0; r < overlay.length && r < out.length; r++) {
+      const src = overlay[r];
+      let row = out[r].split("");
+      for (let c = 0; c < src.length && c < row.length; c++) {
+        if (src[c] !== ".") row[c] = src[c];
+      }
+      out[r] = row.join("");
+    }
+  } else {
+    Object.keys(overlay).forEach(k => {
+      const r = Number(k);
+      if (r < 0 || r >= out.length) return;
+      const src = overlay[k];
+      let row = out[r].split("");
+      for (let c = 0; c < src.length && c < row.length; c++) {
+        if (src[c] !== ".") row[c] = src[c];
+      }
+      out[r] = row.join("");
+    });
+  }
+  return out;
+}
+
+function getSpriteSpec(role){
+  const av = role.avatar_spec || {
+    hair: "parted", eyes: "plain", outfit: "blazer", prop: "none",
+    pal: { H:"#4a3425", h: role.accent || "#38e8ff", S:"#f4c29a", s:"#d19269", E:"#0a0e17", G:"#d4f7ff", C:"#1f3a68", c:"#12223d", A: role.accent || "#f5c451", B:"#12151f" }
+  };
+  let gridA = mergeLayer(BASE_BODY, OUTFIT_LAYERS[av.outfit] || OUTFIT_LAYERS.blazer);
+  gridA = mergeLayer(gridA, HAIR_LAYERS[av.hair] || HAIR_LAYERS.parted);
+  const eyeSpec = EYE_LAYERS[av.eyes] || EYE_LAYERS.plain;
+  const propSpec = PROP_LAYERS[av.prop] || {};
+  const frameA = mergeLayer(mergeLayer(gridA, eyeSpec.a), propSpec);
+  const frameB = mergeLayer(mergeLayer(gridA, eyeSpec.b), propSpec);
+  return { grid: frameA, gridB: frameB, pal: av.pal };
+}
+
+function renderGrid(rows, pal, x, y, pxSize, dimmed){
+  const cols = rows[0].length;
+  const w = cols * pxSize;
+  const h = rows.length * pxSize;
+  const ox = Math.round(x - w / 2);
+  const oy = Math.round(y - h / 2);
+  const rects = [];
+  for (let r = 0; r < rows.length; r++) {
+    const line = rows[r];
+    for (let c = 0; c < line.length; c++) {
+      const ch = line[c];
+      if (ch === ".") continue;
+      let col = pal[ch] || "#ffffff";
+      if (dimmed) {
+        col = (ch === "E" || ch === "B" || ch === "c") ? "#1b2338" : (ch === "S" ? "#6c7894" : "#404d6e");
+      }
+      rects.push(`<rect x="${ox + c * pxSize}" y="${oy + r * pxSize}" width="${pxSize}" height="${pxSize}" fill="${col}"/>`);
+    }
+  }
+  return rects.join("");
+}
+
+function renderPixelSprite(role, x, y, pxSize, dimmed, animated){
+  const spec = getSpriteSpec(role);
+  if (animated && !dimmed && spec.gridB) {
+    return `<g class="frame-a">${renderGrid(spec.grid, spec.pal, x, y, pxSize, false)}</g>`
+         + `<g class="frame-b">${renderGrid(spec.gridB, spec.pal, x, y, pxSize, false)}</g>`;
+  }
+  return renderGrid(spec.grid, spec.pal, x, y, pxSize, dimmed);
+}
+
+/* Crisp 8-bit pixel icons (zero smooth OS emojis!) */
+const PX_ICONS = {
+  brain: {
+    grid: [
+      "..PPPPPP..",
+      ".PppddppP.",
+      "PppPddPppP",
+      "PpPPddPPpP",
+      "PppddddppP",
+      "PppPddPppP",
+      ".PppddppP.",
+      "..PP..PP.."
+    ],
+    pal: { P:"#ff6b9d", p:"#ffc4db", d:"#9e2858" }
+  },
+  globe: {
+    grid: [
+      "..CCCCC..",
+      ".CccCccC.",
+      "CcCcccCcC",
+      "CCCCCCCCC",
+      "CcCcccCcC",
+      ".CccCccC.",
+      "..CCCCC.."
+    ],
+    pal: { C:"#38e8ff", c:"#154a6b" }
+  }
+};
+
+function renderPixelIconGroup(kind, x, y, pxSize){
+  const ic = PX_ICONS[kind];
+  return renderGrid(ic.grid, ic.pal, x, y, pxSize, false);
+}
+
+function renderPixelIconHtml(kind, pxSize){
+  const ic = PX_ICONS[kind];
+  const w = ic.grid[0].length * pxSize;
+  const h = ic.grid.length * pxSize;
+  const body = renderGrid(ic.grid, ic.pal, w / 2, h / 2, pxSize, false);
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="display:inline-block;vertical-align:middle;shape-rendering:crispEdges;margin-top:-2px">${body}</svg>`;
 }
 
 function effectiveSpotlight(){
   if (REPLAY_IDX >= 0 && STATE.replay_steps && STATE.replay_steps[REPLAY_IDX]) {
     const st = STATE.replay_steps[REPLAY_IDX];
     const r = STATE.roles.find(x => x.id === st.role_id) || STATE.roles[0];
+    const isZh = LANG === "zh-CN" || LANG === "zh-TW";
     return {
       role_id: st.role_id,
-      role_name: r ? r.name : st.role_id,
+      role_name: displayName(r),
       status: st.status,
       task: st.task,
-      host: st.host,
       estimated_tokens: st.tokens,
       budget_tokens: STATE.spotlight.budget_tokens,
       active_handoff_id: st.active_handoff_id,
-      caption: LANG === "zh" ? st.caption_zh : st.caption,
+      caption: isZh ? st.caption_zh : st.caption,
     };
   }
   const sp = STATE.spotlight;
-  const hostLbl = sp.host ? sp.host.label : "CLI";
+  const r = STATE.roles.find(x => x.id === sp.role_id);
   return Object.assign({}, sp, {
+    role_name: r ? displayName(r) : sp.role_name,
     active_handoff_id: STATE.handoffs[0] ? STATE.handoffs[0].id : null,
-    caption: `[${hostLbl}] ${sp.role_name} · ${sp.task}`,
+    caption: `${r ? displayName(r) : sp.role_name} · ${sp.task}`,
   });
 }
 
@@ -406,61 +630,65 @@ function visibleMemoriesFor(roleId){
   });
 }
 
-function walledOffCount(roleId){
+function exclusiveIsolatedCount(roleId){
   return STATE.memories.filter(m => m.visibility === "private" && m.owner !== roleId).length;
 }
 
+function populateLangSelect(){
+  const sel = document.getElementById("lang-sel");
+  const langs = STATE.supported_langs || [{code:"en",label:"English"},{code:"zh-CN",label:"简体中文"}];
+  if (!sel.options.length) {
+    sel.innerHTML = langs.map(l => `<option value="${esc(l.code)}">${esc(l.label)}</option>`).join("");
+  }
+  sel.value = LANG;
+}
+
 function renderTopAndKpis(){
+  populateLangSelect();
   document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
   document.getElementById("proj-pill").textContent = STATE.project.name;
+
   const modePill = document.getElementById("mode-pill");
   const modeTxt = document.getElementById("mode-txt");
   if (STATE.demo) {
-    modePill.className = "pill demo";
+    modePill.className = "px-tag demo";
     modeTxt.textContent = t("demo_mode");
   } else if (IS_LIVE) {
-    modePill.className = "pill live";
+    modePill.className = "px-tag live";
     modeTxt.textContent = t("live_mode");
   } else {
-    modePill.className = "pill";
+    modePill.className = "px-tag";
     modeTxt.textContent = t("snap_mode");
   }
-  document.getElementById("lang-btn").textContent = LANG === "en" ? "中文" : "EN";
-
-  const hostsBar = document.getElementById("hosts-bar");
-  hostsBar.innerHTML = (STATE.hosts || []).map(h =>
-    `<span class="host-chip"><span class="host-dot" style="background:${esc(h.color)}"></span>${esc(h.label)}</span>`
-  ).join("");
 
   const sp = effectiveSpotlight();
   const m = STATE.metrics;
-  document.getElementById("k-roles").textContent = `${m.active_roles} / ${m.max_roles}`;
-  document.getElementById("k-roles-sub").textContent = `${m.dormant_roles} ${t("dormant")}`;
+  document.getElementById("k-roles").textContent = String(m.active_roles);
+  document.getElementById("k-roles-sub").textContent = m.dormant_roles ? `${m.dormant_roles} zZ` : "";
 
   const pct = Math.min(100, Math.round((sp.estimated_tokens / Math.max(sp.budget_tokens, 1)) * 100));
-  document.getElementById("k-budget").textContent = `${sp.estimated_tokens.toLocaleString()} tok`;
-  document.getElementById("k-budget-sub").textContent = `/ ${sp.budget_tokens.toLocaleString()} (${pct}%)`;
+  document.getElementById("k-budget").textContent = `${sp.estimated_tokens.toLocaleString()}`;
+  document.getElementById("k-budget-sub").textContent = `/ ${sp.budget_tokens.toLocaleString()} tok`;
   document.getElementById("k-budget-bar").style.width = `${pct}%`;
 
-  const walled = walledOffCount(SELECTED_ROLE);
-  document.getElementById("k-shield").textContent = `${walled} 🔒`;
-  document.getElementById("k-shield-sub").textContent = t("walled");
+  const isolated = exclusiveIsolatedCount(SELECTED_ROLE);
+  document.getElementById("k-excl").innerHTML = `${isolated} ${renderPixelIconHtml("brain", 2)}`;
 
-  document.getElementById("k-mem").textContent = `${m.total_memories} · ${m.total_handoffs}`;
-  document.getElementById("k-mem-sub").textContent = `${m.pending_handoffs} pending · ${STATE.project.search_mode}`;
-  document.getElementById("stage-meta").textContent = `${STATE.project.search_mode.toUpperCase()} · ${STATE.project.split_mode}`;
+  document.getElementById("k-mem").textContent = `${m.total_memories} / ${m.total_handoffs}`;
+  document.getElementById("stage-meta").textContent = STATE.project.split_mode.toUpperCase();
 
   document.getElementById("cnt-mem").textContent = visibleMemoriesFor(SELECTED_ROLE).length;
   document.getElementById("cnt-ho").textContent = STATE.handoffs.length;
 
   const rBtn = document.getElementById("replay-btn");
   const rBar = document.getElementById("replay-bar");
+  const isZh = LANG === "zh-CN" || LANG === "zh-TW";
   if (STATE.replay_steps && STATE.replay_steps.length) {
     rBtn.style.display = "inline-flex";
-    rBtn.textContent = REPLAY_TIMER ? t("pause") : t("play");
+    rBtn.textContent = REPLAY_TIMER ? `⏸ ${t("pause")}` : `▶ ${t("play")}`;
     rBar.style.display = "flex";
     rBar.innerHTML = STATE.replay_steps.map((st, idx) =>
-      `<button class="step-pill ${idx === REPLAY_IDX ? "active" : ""}" data-step="${idx}">${esc(LANG === "zh" ? st.label_zh : st.label)}</button>`
+      `<button class="step-pill ${idx === REPLAY_IDX ? "active" : ""}" data-step="${idx}">${esc(isZh ? st.label_zh : st.label)}</button>`
     ).join("");
     rBar.querySelectorAll(".step-pill").forEach(b => {
       b.onclick = () => { stopReplay(); setReplayStep(Number(b.dataset.step)); };
@@ -470,133 +698,224 @@ function renderTopAndKpis(){
     rBar.style.display = "none";
   }
 
-  document.getElementById("ticker-host").textContent = sp.host ? sp.host.label : "CLI";
-  document.getElementById("ticker-host").style.borderColor = sp.host ? sp.host.color : "var(--gold)";
+  document.getElementById("ticker-role").textContent = (sp.role_name || "BILLY").toUpperCase();
   document.getElementById("ticker-text").textContent = sp.caption;
-}
-
-function displayName(r){
-  if (!r) return "";
-  if (r.is_master && r.name === "比利" && LANG === "en") return "Billy";
-  return r.name;
 }
 
 function renderArena(){
   const svg = document.getElementById("arena");
-  const W = 760, H = 440, CX = 380, CY = 232;
+  const CX = 380, CY = 240;
   const sp = effectiveSpotlight();
   const spotId = sp.role_id;
-  const rolesList = STATE.roles || [];
-  const spotRole = rolesList.find(r => r.id === spotId) || rolesList[0];
+  const spotChanged = LAST_SPOT_ROLE !== null && LAST_SPOT_ROLE !== spotId;
+  LAST_SPOT_ROLE = spotId;
+
+  const allRoles = STATE.roles || [];
+  const spotRole = allRoles.find(r => r.id === spotId) || allRoles[0];
+
+  // Stage overflow guard: cap stage rim at 8 personas so even 50-persona teams stay crystal-clear
+  let rolesList = allRoles;
+  const rosterBar = document.getElementById("roster-bar");
+  if (allRoles.length > 9) {
+    const hoIds = new Set();
+    (STATE.handoffs || []).slice(0, 6).forEach(h => { hoIds.add(h.from_role); hoIds.add(h.to_role); });
+    const others = allRoles.filter(r => !spotRole || r.id !== spotRole.id);
+    others.sort((a, b) => {
+      const sa = (a.id === SELECTED_ROLE ? 100 : 0) + (hoIds.has(a.id) ? 30 : 0) + (a.status === "active" ? 10 : 0);
+      const sb = (b.id === SELECTED_ROLE ? 100 : 0) + (hoIds.has(b.id) ? 30 : 0) + (b.status === "active" ? 10 : 0);
+      return sb - sa;
+    });
+    rolesList = (spotRole ? [spotRole] : []).concat(others.slice(0, 8));
+    rosterBar.style.display = "flex";
+    rosterBar.innerHTML = `<span class="roster-lbl">${allRoles.length}</span>` + allRoles.map(r =>
+      `<button class="step-pill ${r.id === SELECTED_ROLE ? "active" : ""}" data-pick="${esc(r.id)}">${esc(displayName(r))}</button>`
+    ).join("");
+    rosterBar.querySelectorAll("[data-pick]").forEach(b => {
+      b.onclick = () => { SELECTED_ROLE = b.dataset.pick; REMOTE_SEARCH = null; renderAll(); };
+    });
+  } else {
+    rosterBar.style.display = "none";
+  }
+
   const orbitRoles = rolesList.filter(r => !spotRole || r.id !== spotRole.id);
 
   const pos = {};
-  if (spotRole) pos[spotRole.id] = { x: CX, y: CY, r: 44, isSpot: true };
+  if (spotRole) pos[spotRole.id] = { x: CX, y: CY - 14, isSpot: true };
 
   const activeOrbit = orbitRoles.filter(r => r.status === "active");
   const dormantOrbit = orbitRoles.filter(r => r.status !== "active");
 
-  // Keep top spotlight cone (around -PI/2) completely unobstructed
-  const presetAngles = {
-    1: [0.15 * Math.PI],
-    2: [0.12 * Math.PI, 0.88 * Math.PI],
-    3: [-0.08 * Math.PI, 0.34 * Math.PI, 1.04 * Math.PI],
-    4: [-0.14 * Math.PI, 0.28 * Math.PI, 0.74 * Math.PI, 1.14 * Math.PI],
+  const presetCoords = {
+    1: [[156, 252]],
+    2: [[148, 242], [612, 242]],
+    3: [[140, 212], [620, 212], [210, 344]],
+    4: [[144, 186], [616, 186], [202, 342], [558, 342]],
   };
-  const customAngles = presetAngles[activeOrbit.length];
+  const coords = presetCoords[activeOrbit.length];
   activeOrbit.forEach((r, i) => {
-    const angle = customAngles
-      ? customAngles[i]
-      : (-0.22 * Math.PI) + (i * (1.56 * Math.PI) / Math.max(activeOrbit.length - 1, 1));
-    pos[r.id] = { x: CX + Math.cos(angle) * 242, y: CY + Math.sin(angle) * 150, r: 29, isSpot: false };
+    if (coords) {
+      pos[r.id] = { x: coords[i][0], y: coords[i][1], isSpot: false, idx: i };
+    } else {
+      const ang = (-0.18 * Math.PI) + (i * (1.42 * Math.PI) / Math.max(activeOrbit.length - 1, 1));
+      pos[r.id] = { x: Math.round(CX + Math.cos(ang) * 255), y: Math.round(CY + Math.sin(ang) * 145), isSpot: false, idx: i };
+    }
   });
   dormantOrbit.forEach((r, i) => {
-    const angle = 0.88 * Math.PI + i * 0.32;
-    pos[r.id] = { x: CX + Math.cos(angle) * 316, y: CY + Math.sin(angle) * 155, r: 23, isSpot: false, dormant: true };
+    pos[r.id] = { x: 76 + i * 74, y: 334, isSpot: false, dormant: true, idx: i };
   });
 
   const parts = [];
-  const labelOverlays = [];
-  parts.push(`<defs>
-    <linearGradient id="spotCone" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#f5b942" stop-opacity="0.34"/>
-      <stop offset="65%" stop-color="#f5b942" stop-opacity="0.09"/>
-      <stop offset="100%" stop-color="#f5b942" stop-opacity="0.0"/>
-    </linearGradient>
-    <radialGradient id="spotFloor" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#f5b942" stop-opacity="0.28"/>
-      <stop offset="70%" stop-color="#f5b942" stop-opacity="0.05"/>
-      <stop offset="100%" stop-color="#f5b942" stop-opacity="0"/>
-    </radialGradient>
-    <filter id="glow"><feGaussianBlur stdDeviation="3.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-  </defs>`);
+  const topBadges = [];
 
-  // Stage lamp & volumetric spotlight cone
-  parts.push(`<polygon points="${CX-24},0 ${CX+24},0 ${CX+138},${CY+64} ${CX-138},${CY+64}" fill="url(#spotCone)"/>`);
-  parts.push(`<rect x="${CX-30}" y="0" width="60" height="8" rx="4" fill="#f5b942" opacity="0.88"/>`);
-  parts.push(`<ellipse cx="${CX}" cy="${CY}" rx="244" ry="152" fill="none" stroke="rgba(148,163,184,0.14)" stroke-dasharray="4 6"/>`);
-  parts.push(`<ellipse cx="${CX}" cy="${CY+18}" rx="124" ry="64" fill="url(#spotFloor)"/>`);
-  parts.push(`<text x="${CX}" y="${CY+100}" text-anchor="middle" fill="rgba(245,185,66,0.72)" font-size="10" font-family="ui-monospace,monospace" letter-spacing="2.4">${esc(t("in_spot"))}</text>`);
+  // Retro dark grid stage floor
+  parts.push(`<rect x="0" y="0" width="760" height="440" fill="#060810"/>`);
+  for (let gx = 0; gx < 760; gx += 32) {
+    parts.push(`<line x1="${gx}" y1="0" x2="${gx}" y2="440" stroke="#0d1324" stroke-width="1"/>`);
+  }
+  for (let gy = 0; gy < 440; gy += 32) {
+    parts.push(`<line x1="0" y1="${gy}" x2="760" y2="${gy}" stroke="#0d1324" stroke-width="1"/>`);
+  }
 
-  // Handoff curved beams
+  // Overhead pixel stage truss + spotlight lamp
+  parts.push(`<rect x="0" y="0" width="760" height="12" fill="#0d1220"/>`);
+  parts.push(`<rect x="0" y="12" width="760" height="2" fill="#232f4d"/>`);
+  for (let tx = 16; tx < 760; tx += 36) {
+    parts.push(`<rect x="${tx}" y="3" width="12" height="6" fill="#182238"/>`);
+  }
+  parts.push(`<rect x="${CX-34}" y="4" width="68" height="14" fill="#1b243b" stroke="#475985" stroke-width="2"/>`);
+  parts.push(`<rect x="${CX-24}" y="16" width="48" height="6" fill="#f5c451"/>`);
+  parts.push(`<rect x="${CX-16}" y="18" width="32" height="4" fill="#fff3c4"/>`);
+
+  // Stepped 8-bit volumetric spotlight cone with subtle vintage tungsten pulse
+  parts.push(`<g class="lamp-pulse">`);
+  parts.push(`<polygon points="${CX-24},22 ${CX+24},22 ${CX+162},${CY+64} ${CX-162},${CY+64}" fill="rgba(245,196,81,0.08)"/>`);
+  parts.push(`<polygon points="${CX-18},22 ${CX+18},22 ${CX+120},${CY+52} ${CX-120},${CY+52}" fill="rgba(245,196,81,0.12)"/>`);
+  parts.push(`<polygon points="${CX-12},22 ${CX+12},22 ${CX+78},${CY+40} ${CX-78},${CY+40}" fill="rgba(255,235,148,0.10)"/>`);
+  for (let sy = 36; sy < CY + 54; sy += 12) {
+    const tFrac = (sy - 22) / (CY + 44);
+    const halfW = Math.round(20 + tFrac * 118);
+    parts.push(`<rect x="${CX - halfW}" y="${sy}" width="${halfW * 2}" height="2" fill="rgba(255,235,148,0.05)"/>`);
+  }
+  parts.push(`</g>`);
+
+  // 8 drifting pixel dust motes inside the spotlight beam
+  const dust = [
+    [CX-44,78,3,0.0],[CX+30,96,4,0.4],[CX-14,126,3,0.9],[CX+58,148,3,1.3],
+    [CX-68,166,4,1.8],[CX+16,60,3,2.2],[CX-26,184,3,2.7],[CX+42,118,3,3.0]
+  ];
+  dust.forEach(([dx, dy, sz, delay]) => {
+    parts.push(`<rect class="dust-fall" style="animation-delay:${delay}s" x="${dx}" y="${dy}" width="${sz}" height="${sz}" fill="#ffe484" opacity="0.7"/>`);
+  });
+
+  // Illuminated concentric pixel stage floor ("THE SPOT")
+  parts.push(`<ellipse cx="${CX}" cy="${CY+46}" rx="146" ry="44" fill="rgba(245,196,81,0.07)" stroke="#6e5318" stroke-width="2" stroke-dasharray="6 6"/>`);
+  parts.push(`<ellipse class="ring-pulse" cx="${CX}" cy="${CY+44}" rx="106" ry="30" fill="rgba(245,196,81,0.14)" stroke="#f5c451" stroke-width="2"/>`);
+  parts.push(`<ellipse cx="${CX}" cy="${CY+42}" rx="64" ry="18" fill="rgba(255,235,148,0.23)"/>`);
+
+  // Handoff pixel beams + flying 8-bit envelope + arrival pixel sparkle
   const inReplay = REPLAY_IDX >= 0;
+  let activeReceiver = null;
   (STATE.handoffs || []).slice(0, 8).forEach((h, idx) => {
     const p1 = pos[h.from_role], p2 = pos[h.to_role];
     if (!p1 || !p2 || h.from_role === h.to_role) return;
     const isActive = inReplay ? (h.id === sp.active_handoff_id) : (h.id === sp.active_handoff_id || h.status === "pending");
     const dx = p2.x - p1.x, dy = p2.y - p1.y;
     const dist = Math.hypot(dx, dy) || 1;
-    // Curve perpendicular to segment, bowing cleanly away from center
     const nx = -dy / dist, ny = dx / dist;
-    const bend = (idx % 2 === 0 ? 1 : -1) * 44;
+    const bend = (idx % 2 === 0 ? 1 : -1) * 48;
     const mx = (p1.x + p2.x) / 2 + nx * bend;
     const my = (p1.y + p2.y) / 2 + ny * bend;
-    const d = `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} Q ${mx.toFixed(1)} ${my.toFixed(1)} ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
-    const color = isActive ? "#f5b942" : "#38bdf8";
-    const opacity = isActive ? "0.92" : "0.26";
-    parts.push(`<path id="beam_${h.id}" d="${d}" fill="none" stroke="${color}" stroke-width="${isActive ? 2.6 : 1.4}" opacity="${opacity}" class="${isActive ? "beam-flow" : ""}" filter="${isActive ? "url(#glow)" : ""}"/>`);
+    const d = `M ${p1.x} ${p1.y} Q ${Math.round(mx)} ${Math.round(my)} ${p2.x} ${p2.y}`;
+    const color = isActive ? "#f5c451" : "#38e8ff";
+    const opacity = isActive ? "0.95" : "0.22";
+    parts.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="${isActive ? 3 : 2}" opacity="${opacity}" class="${isActive ? "beam-march" : ""}"/>`);
+
     if (isActive) {
-      parts.push(`<circle r="4.5" fill="#fef08a" filter="url(#glow)"><animateMotion dur="1.9s" repeatCount="indefinite" path="${d}"/></circle>`);
-      // Exact quadratic Bezier midpoint at t=0.5 so badge sits right on the glowing arc
-      const lx = 0.25 * p1.x + 0.5 * mx + 0.25 * p2.x;
-      const ly = 0.25 * p1.y + 0.5 * my + 0.25 * p2.y;
-      labelOverlays.push(`<g transform="translate(${lx.toFixed(1)},${ly.toFixed(1)})">
-        <rect x="-40" y="-11" width="80" height="21" rx="10.5" fill="#101624" stroke="#f5b942" stroke-width="1.2"/>
-        <text x="0" y="3.5" text-anchor="middle" fill="#fde68a" font-size="10" font-family="ui-monospace,monospace" font-weight="700">Handoff #${h.id}</text>
+      activeReceiver = h.to_role;
+      parts.push(`<g>
+        <rect x="-8" y="-6" width="16" height="12" fill="#ffe484" stroke="#000" stroke-width="2"/>
+        <path d="M -6 -4 L 0 1 L 6 -4" fill="none" stroke="#8b5a14" stroke-width="2"/>
+        <animateMotion dur="2.0s" repeatCount="indefinite" path="${d}"/>
+      </g>`);
+      const lx = Math.round(0.25 * p1.x + 0.5 * mx + 0.25 * p2.x);
+      const ly = Math.round(0.25 * p1.y + 0.5 * my + 0.25 * p2.y);
+      topBadges.push(`<g transform="translate(${lx},${ly})">
+        <rect x="-42" y="-11" width="84" height="22" fill="#0d1220" stroke="#f5c451" stroke-width="2"/>
+        <rect x="-40" y="11" width="84" height="3" fill="#000"/>
+        <text x="0" y="3.5" text-anchor="middle" fill="#ffe484" font-size="10" font-family="ui-monospace,monospace" font-weight="800">#${h.id}</text>
       </g>`);
     }
   });
 
-  // Persona nodes
+  // Render Pixel RPG Persona Characters
   rolesList.forEach(r => {
     const p = pos[r.id];
     if (!p) return;
     const isSelected = r.id === SELECTED_ROLE;
     const isSpot = p.isSpot;
-    const accent = r.accent || "#38bdf8";
+    const isDormant = r.status === "dormant";
+    const accent = r.accent || "#38e8ff";
     const dName = displayName(r);
-    const initial = (dName || "?").slice(0, 2).toUpperCase();
-    const opacity = r.status === "dormant" ? "0.55" : "1";
-    parts.push(`<g class="node-group" data-role="${esc(r.id)}" opacity="${opacity}">`);
+    const pxSize = isSpot ? 5 : (isDormant ? 3 : 4);
+    const spriteH = 14 * pxSize;
+
+    parts.push(`<g class="node-group ${isSpot && spotChanged ? "spot-enter" : ""}" data-role="${esc(r.id)}">`);
+
     if (isSpot) {
-      parts.push(`<circle class="spot-halo" cx="${p.x}" cy="${p.y}" r="${p.r + 16}" fill="none" stroke="#f5b942" stroke-width="2" opacity="0.55"/>`);
-      parts.push(`<circle cx="${p.x}" cy="${p.y}" r="${p.r + 7}" fill="rgba(245,185,66,0.12)" stroke="${accent}" stroke-width="1.5"/>`);
-    } else if (isSelected) {
-      parts.push(`<circle cx="${p.x}" cy="${p.y}" r="${p.r + 7}" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-dasharray="3 3"/>`);
+      parts.push(`<ellipse cx="${p.x}" cy="${p.y + spriteH/2 + 4}" rx="34" ry="9" fill="#000" opacity="0.62"/>`);
+      parts.push(`<g class="cursor-bob">
+        <polygon points="${p.x-8},${p.y - spriteH/2 - 22} ${p.x+8},${p.y - spriteH/2 - 22} ${p.x},${p.y - spriteH/2 - 11}" fill="#f5c451" stroke="#000" stroke-width="2"/>
+      </g>`);
+    } else {
+      const pedW = isDormant ? 48 : 64;
+      parts.push(`<rect class="plate" x="${p.x - pedW/2}" y="${p.y + spriteH/2 - 4}" width="${pedW}" height="12" fill="#0d1324" stroke="${isSelected ? "#ffffff" : (isDormant ? "#2d3752" : accent)}" stroke-width="2"/>`);
+      parts.push(`<rect x="${p.x - pedW/2 + 3}" y="${p.y + spriteH/2 + 8}" width="${pedW}" height="3" fill="#000"/>`);
     }
-    parts.push(`<circle class="node-ring" cx="${p.x}" cy="${p.y}" r="${p.r}" fill="#0f1524" stroke="${accent}" stroke-width="${isSpot ? 3 : 2}" stroke-dasharray="${r.status === "dormant" ? "4 3" : ""}"/>`);
-    parts.push(`<text x="${p.x}" y="${p.y + (isSpot ? 6 : 4.5)}" text-anchor="middle" fill="${accent}" font-size="${isSpot ? 17 : 12.5}" font-weight="800" font-family="system-ui,sans-serif">${esc(initial)}</text>`);
-    parts.push(`<text x="${p.x}" y="${p.y + p.r + 18}" text-anchor="middle" fill="#eef2f8" font-size="${isSpot ? 13.5 : 12}" font-weight="700">${esc(dName)}</text>`);
-    const sub = isSpot
-      ? `${sp.host ? sp.host.label : r.last_host} · ${sp.estimated_tokens} tok`
-      : (r.status === "dormant" ? t("dormant") : `${r.private_memories}🔒 ${r.shared_memories + r.public_memories}🌐`);
-    parts.push(`<text x="${p.x}" y="${p.y + p.r + 33}" text-anchor="middle" fill="#8c9ab0" font-size="10.5" font-family="ui-monospace,monospace">${esc(sub)}</text>`);
+
+    // Active handoff target sparkle!
+    if (r.id === activeReceiver && !isSpot) {
+      const sx = p.x + 28, sy = p.y - 24;
+      parts.push(`<g class="spark-twinkle">
+        <rect x="${sx-1}" y="${sy-6}" width="3" height="13" fill="#ffe484"/>
+        <rect x="${sx-6}" y="${sy-1}" width="13" height="3" fill="#ffe484"/>
+      </g>`);
+    }
+
+    // Character pixel sprite (2-frame blink/glint + bobbing!)
+    const bobClass = isSpot ? "hero-bob" : (isDormant ? "" : "idle-bob");
+    const bobDelay = (!isSpot && !isDormant) ? `style="animation-delay:${((p.idx || 0) * 0.55).toFixed(2)}s"` : "";
+    parts.push(`<g class="${bobClass}" ${bobDelay}>`);
+    parts.push(renderPixelSprite(r, p.x, p.y, pxSize, isDormant, isSpot));
+    parts.push(`</g>`);
+
+    // Dual staggered floating z / Z pixels for sleeping personas
+    if (isDormant) {
+      parts.push(`<g class="zzz-1"><text x="${p.x + 16}" y="${p.y - 12}" fill="#8da4d4" font-size="9" font-family="ui-monospace,monospace" font-weight="800">z</text></g>`);
+      parts.push(`<g class="zzz-2"><text x="${p.x + 23}" y="${p.y - 20}" fill="#6e85b8" font-size="11" font-family="ui-monospace,monospace" font-weight="800">Z</text></g>`);
+    }
+
+    // Minimalist nameplate
+    const labelY = p.y + spriteH/2 + (isSpot ? 24 : 24);
+    const nameW = Math.max(66, dName.length * 9 + 22);
+    if (!isSpot) {
+      parts.push(`<rect x="${p.x - nameW/2}" y="${labelY - 12}" width="${nameW}" height="18" fill="#090d1a" stroke="${isSelected ? "#fff" : "#283454"}" stroke-width="1.5"/>`);
+      parts.push(`<text x="${p.x}" y="${labelY + 1}" text-anchor="middle" fill="${isDormant ? "#7c8ba8" : "#eef2ff"}" font-size="11" font-family="ui-monospace,monospace" font-weight="800">${esc(dName)}</text>`);
+      if (!isDormant) {
+        const sy = labelY + 15;
+        parts.push(`<text x="${p.x - 16}" y="${sy + 3}" text-anchor="end" fill="#8f9db8" font-size="10" font-family="ui-monospace,monospace" font-weight="700">${r.private_memories}</text>`);
+        parts.push(renderPixelIconGroup("brain", p.x - 8, sy, 1));
+        parts.push(`<text x="${p.x + 11}" y="${sy + 3}" text-anchor="end" fill="#8f9db8" font-size="10" font-family="ui-monospace,monospace" font-weight="700">${r.shared_memories + r.public_memories}</text>`);
+        parts.push(renderPixelIconGroup("globe", p.x + 18, sy, 1));
+      }
+    } else {
+      parts.push(`<text x="${p.x}" y="${labelY + 2}" text-anchor="middle" fill="#ffffff" font-size="14.5" font-family="ui-monospace,monospace" font-weight="800">${esc(dName)}</text>`);
+      parts.push(`<text x="${p.x}" y="${labelY + 19}" text-anchor="middle" fill="#ffe484" font-size="11" font-family="ui-monospace,monospace" font-weight="700">${sp.estimated_tokens} tok</text>`);
+    }
+
     parts.push(`</g>`);
   });
 
-  // Render handoff badges on top of nodes so they never clip
-  parts.push(...labelOverlays);
-
+  parts.push(...topBadges);
   svg.innerHTML = parts.join("");
   svg.querySelectorAll(".node-group").forEach(g => {
     g.onclick = () => {
@@ -614,69 +933,63 @@ function renderInspector(){
   const body = document.getElementById("panel-body");
   const role = STATE.roles.find(r => r.id === SELECTED_ROLE) || STATE.roles[0];
   if (!role) { body.innerHTML = ""; return; }
+  const dName = displayName(role);
 
   if (ACTIVE_TAB === "persona") {
-    const abChips = (role.abilities || []).map(a => `<span class="chip neutral">${esc(a)}</span>`).join("") || `<span class="kpi-sub">—</span>`;
-    const skChips = (role.skills || []).map(s => `<span class="chip">${esc(s.name)}</span>`).join("") || `<span class="kpi-sub">${esc(t("no_skills"))}</span>`;
+    const abChips = (role.abilities || []).map(a => `<span class="chip neutral">${esc(a)}</span>`).join("");
+    const hasSkills = role.skills && role.skills.length > 0;
+    const skChips = hasSkills ? role.skills.map(s => `<span class="chip">${esc(s.name)}</span>`).join("") : "";
+    const miniSvg = `<svg width="36" height="36" viewBox="0 0 36 36" style="shape-rendering:crispEdges">${renderPixelSprite(role, 18, 18, 2, role.status === "dormant", false)}</svg>`;
     body.innerHTML = `
       <div class="card">
         <div class="role-hdr">
           <div class="role-name">
-            <span class="avatar" style="background:${esc(role.accent)}">${esc(role.name.slice(0,2).toUpperCase())}</span>
-            <div>
-              <div>${esc(role.name)}</div>
-              <div class="prov">${esc(role.id)} · ${esc(role.last_host)}</div>
-            </div>
+            <span class="avatar-box" style="border-color:${esc(role.accent)}">${miniSvg}</span>
+            <span>${esc(dName)}</span>
           </div>
-          <span class="badge ${esc(role.status)}">${esc(role.status)}</span>
+          <span class="badge ${esc(role.status)}">${esc(t(role.status))}</span>
         </div>
-        <div class="sec-lbl">${esc(t("bg"))}</div>
         <div class="mem-body">${esc(role.background || "—")}</div>
-        ${role.personality ? `<div class="sec-lbl" style="margin-top:10px">${esc(t("personality"))}</div><div class="quote">${esc(role.personality)}</div>` : ""}
-        <div class="sec-lbl" style="margin-top:10px">${esc(t("boundaries"))}</div>
+        ${role.personality ? `<div class="quote">${esc(role.personality)}</div>` : ""}
         <div class="bound-grid">
           <div class="bound do"><strong>${esc(t("do_lbl"))}</strong><br>${esc(role.scope_do || "—")}</div>
           <div class="bound dont"><strong>${esc(t("dont_lbl"))}</strong><br>${esc(role.scope_dont || "—")}</div>
         </div>
       </div>
-      <div class="card">
-        <div class="sec-lbl">${esc(t("abilities"))}</div>
-        <div class="chips">${abChips}</div>
-        <div class="sec-lbl" style="margin-top:11px">${esc(t("skills"))}</div>
-        <div class="chips">${skChips}</div>
-      </div>`;
+      ${(abChips || hasSkills) ? `<div class="card">
+        ${abChips ? `<div class="sec-lbl">${esc(t("abilities"))}</div><div class="chips">${abChips}</div>` : ""}
+        ${hasSkills ? `<div class="sec-lbl" style="${abChips ? "margin-top:11px" : ""}">${esc(t("skills"))}</div><div class="chips">${skChips}</div>` : ""}
+      </div>` : ""}`;
     return;
   }
 
   if (ACTIVE_TAB === "memory") {
     const items = visibleMemoriesFor(role.id);
-    const walled = walledOffCount(role.id);
+    const isolated = exclusiveIsolatedCount(role.id);
+    const visLabel = v => v === "private" ? t("priv") : (v === "shared" ? t("shared") : t("pub"));
     const cards = items.length ? items.map(m => `
-      <div class="mem-card">
+      <div class="mem-card" ${m.source_sid ? `title="${esc(m.source_sid)}"` : ""}>
         <div class="mem-top">
           <div class="mem-meta">
             <span class="imp">P${m.importance}</span>
-            <span class="vis ${esc(m.visibility)}">${esc(m.visibility)}</span>
-            <span class="chip neutral" style="padding:1px 6px">${esc(m.category)}</span>
-            <span class="prov">${esc(m.owner_name)}</span>
+            <span class="vis ${esc(m.visibility)}">${esc(visLabel(m.visibility))}</span>
+            <span class="chip neutral" style="padding:1px 5px">${esc(m.category)}</span>
           </div>
-          <span class="prov">${esc(m.source_host)}${m.source_sid ? " · " + esc(m.source_sid) : ""}</span>
+          <span class="prov">${esc(m.owner_name)}</span>
         </div>
         <div class="mem-body">${esc(m.conclusion)}</div>
         ${m.conditions ? `<div class="mem-cond">↳ ${esc(m.conditions)}</div>` : ""}
       </div>`).join("") : `<div class="kpi-sub">${esc(t("empty_mem"))}</div>`;
 
     body.innerHTML = `
-      <div class="rbac-banner">
-        <span>${esc(t("rbac_view"))}: <strong>${esc(role.name)}</strong></span>
-        <span>🔒 ${walled} ${esc(t("walled"))}</span>
+      <div class="rbac-bar">
+        <strong>${esc(dName)}</strong>
+        <span style="display:inline-flex;align-items:center;gap:6px">${renderPixelIconHtml("brain", 2)} <strong>${isolated}</strong></span>
       </div>
-      <div class="search-row">
-        <input id="mem-q" class="search-input" value="${esc(MEM_QUERY)}" placeholder="${esc(t("search_ph"))}">
-      </div>
+      <input id="mem-q" class="search-input" value="${esc(MEM_QUERY)}" placeholder="${esc(t("search_ph"))}">
       <div class="filter-row">
         ${[["all",t("all")],["private",t("priv")],["shared",t("shared")],["public",t("pub")]].map(([k,lbl]) =>
-          `<button class="btn ${MEM_FILTER === k ? "active" : ""}" data-mf="${k}">${esc(lbl)}</button>`
+          `<button class="px-btn ${MEM_FILTER === k ? "active" : ""}" data-mf="${k}">${esc(lbl)}</button>`
         ).join("")}
       </div>
       ${cards}`;
@@ -704,7 +1017,7 @@ function renderInspector(){
     return;
   }
 
-  // Handoffs & Feed tab
+  // Handoffs & Log tab
   const sp = effectiveSpotlight();
   const hoHtml = STATE.handoffs.length ? STATE.handoffs.map(h => `
     <div class="ho-card ${h.id === sp.active_handoff_id ? "highlight" : ""}">
@@ -713,15 +1026,14 @@ function renderInspector(){
         <span class="badge ${esc(h.status)}">${esc(h.status)}</span>
       </div>
       <div class="mem-body"><strong>${esc(h.task_title)}</strong> — ${esc(h.summary)}</div>
-      ${h.deliverables && h.deliverables.length ? `<div class="sec-lbl">${esc(t("deliverables"))}</div><ul class="ho-list">${h.deliverables.map(x=>`<li><code>${esc(x)}</code></li>`).join("")}</ul>` : ""}
-      ${h.risks && h.risks.length ? `<div class="sec-lbl" style="color:#fda4af">${esc(t("risks"))}</div><ul class="ho-list">${h.risks.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>` : ""}
-      ${h.next_action ? `<div class="mem-cond"><strong>${esc(t("next_act"))}:</strong> ${esc(h.next_action)}</div>` : ""}
-      <div class="prov">${esc(h.source_host)}${h.source_sid ? " · " + esc(h.source_sid) : ""} · ${esc(h.created_at)}</div>
+      ${h.deliverables && h.deliverables.length ? `<ul class="ho-list">${h.deliverables.map(x=>`<li><code>${esc(x)}</code></li>`).join("")}</ul>` : ""}
+      ${h.risks && h.risks.length ? `<div class="sec-lbl" style="color:#ff9db0">${esc(t("risks"))}</div><ul class="ho-list">${h.risks.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+      ${h.next_action ? `<div class="mem-cond">→ ${esc(h.next_action)}</div>` : ""}
     </div>`).join("") : `<div class="kpi-sub">${esc(t("empty_ho"))}</div>`;
 
-  const feedHtml = (STATE.events || []).slice(0, 12).map(e => `
+  const feedHtml = (STATE.events || []).slice(0, 10).map(e => `
     <div class="feed-item">
-      <span>[${esc(e.host)}] <strong>${esc(e.kind)}</strong> · ${esc(e.role_name)}</span>
+      <span><strong>${esc(e.kind.toUpperCase())}</strong> · ${esc(e.role_name)}</span>
       <span>${esc((e.created_at || "").slice(11, 19))}</span>
     </div>`).join("");
 
@@ -734,12 +1046,10 @@ function setReplayStep(idx){
   if (st) SELECTED_ROLE = st.role_id;
   renderAll();
 }
-
 function stopReplay(){
   if (REPLAY_TIMER) { clearInterval(REPLAY_TIMER); REPLAY_TIMER = null; }
   renderTopAndKpis();
 }
-
 function toggleReplay(){
   if (!STATE.replay_steps || !STATE.replay_steps.length) return;
   if (REPLAY_TIMER) { stopReplay(); return; }
@@ -750,7 +1060,6 @@ function toggleReplay(){
   }, 2400);
   renderTopAndKpis();
 }
-
 function renderAll(){
   renderTopAndKpis();
   renderArena();
@@ -760,11 +1069,12 @@ function renderAll(){
 document.querySelectorAll(".tab").forEach(el => {
   el.onclick = () => { ACTIVE_TAB = el.dataset.tab; renderInspector(); };
 });
-document.getElementById("lang-btn").onclick = () => { LANG = LANG === "en" ? "zh" : "en"; renderAll(); };
+document.getElementById("lang-sel").onchange = (e) => { LANG = e.target.value; renderAll(); };
 document.getElementById("replay-btn").onclick = toggleReplay;
 
 const QS = new URLSearchParams(window.location.search);
-if (QS.get("lang") === "zh" || QS.get("lang") === "en") LANG = QS.get("lang");
+if (QS.get("lang") && STATE.i18n && STATE.i18n[QS.get("lang")]) LANG = QS.get("lang");
+else if (QS.get("lang") === "zh") LANG = "zh-CN";
 if (["persona","memory","handoffs"].includes(QS.get("tab"))) ACTIVE_TAB = QS.get("tab");
 if (QS.get("step") !== null && STATE.replay_steps && STATE.replay_steps[Number(QS.get("step"))]) {
   REPLAY_IDX = Number(QS.get("step"));
@@ -795,7 +1105,7 @@ if (IS_LIVE && !STATE.demo) {
 
 
 def render_html(state: dict, *, live: bool = False) -> str:
-    """Render a completely offline, self-contained Spotlight UI HTML page."""
+    """Render a completely offline, self-contained Pixel-Noir Spotlight UI HTML page."""
     safe_json = json.dumps(state, ensure_ascii=False).replace("</", "<\\/")
     return (
         HTML_TEMPLATE
@@ -892,7 +1202,7 @@ def serve(
     open_browser: bool = True,
     on_ready: Callable[[str], None] | None = None,
 ) -> int:
-    """Start the local Spotlight Visualizer server until Ctrl-C."""
+    """Start the local Pixel-Noir Spotlight Visualizer server until Ctrl-C."""
     tmp_ctx = None
     replay_steps = None
     try:

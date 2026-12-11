@@ -210,6 +210,7 @@ def read_card(path: Path, ctx: Scope | None = None) -> dict:
         "status": fields["status"].strip(),
         "triggers": _parse_triggers(fields.get("triggers", ""), fields["name"].strip()),
         "model_hint": fields.get("model_hint", "inherit").strip() or "inherit",
+        "avatar": fields.get("avatar", "").strip(),
         "path": str(path),
         "background": sections.get("背景", "").strip(),
         "abilities": [v[2:].strip() for v in sections.get("能力", "").splitlines() if v.startswith("- ")],
@@ -279,6 +280,7 @@ def ensure(
     scope_dont: str = "",
     triggers: list[str] | tuple[str, ...] | None = None,
     model_hint: str = "inherit",
+    avatar: str = "",
 ) -> dict:
     if occupation is not None and name is not None:
         raise Error("provide_one_role_name")
@@ -331,10 +333,14 @@ def ensure(
 
     if model_hint not in ("inherit", "fast", "strong"):
         raise Error("invalid_model_hint")
+    cleaned_avatar = avatar.strip() if isinstance(avatar, str) else ""
+    if cleaned_avatar and not re.fullmatch(r"[a-zA-Z0-9_+\-:]{1,64}", cleaned_avatar):
+        raise Error("invalid_avatar")
 
     abilities_block = "\n".join("- " + x for x in cleaned_abilities)
     boundary_block = _format_boundaries(scope_do, scope_dont)
     triggers_json = json.dumps(trigger_list, ensure_ascii=False)
+    avatar_line = f"avatar: {cleaned_avatar}\n" if cleaned_avatar else ""
 
     content = (
         f"---\n"
@@ -343,6 +349,7 @@ def ensure(
         f"status: active\n"
         f"triggers: {triggers_json}\n"
         f"model_hint: {model_hint}\n"
+        f"{avatar_line}"
         f"---\n\n"
         f"# {resolved_name}\n\n"
         f"## 背景\n{resolved_bg}\n\n"
@@ -364,6 +371,7 @@ def edit(
     scope_dont: str | None = None,
     triggers: list[str] | None = None,
     model_hint: str | None = None,
+    avatar: str | None = None,
 ) -> dict:
     card = show(ctx, id)
     path = Path(card["path"])
@@ -386,6 +394,17 @@ def edit(
             header = re.sub(r"(?m)^model_hint: .*?$", lambda _: "model_hint: " + model_hint, header, count=1)
         else:
             header = header + "\nmodel_hint: " + model_hint
+    if avatar is not None:
+        cleaned_avatar = avatar.strip()
+        if cleaned_avatar and not re.fullmatch(r"[a-zA-Z0-9_+\-:]{1,64}", cleaned_avatar):
+            raise Error("invalid_avatar")
+        if re.search(r"(?m)^avatar: .*?$", header):
+            if cleaned_avatar:
+                header = re.sub(r"(?m)^avatar: .*?$", lambda _: "avatar: " + cleaned_avatar, header, count=1)
+            else:
+                header = re.sub(r"(?m)\n?^avatar: .*?$", "", header, count=1)
+        elif cleaned_avatar:
+            header = header + "\navatar: " + cleaned_avatar
 
     updated = header + sep + body
     if background is not None:

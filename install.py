@@ -19,6 +19,7 @@ SCRIPTS_DIR = SKILL_ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 import adapters
+import i18n
 import lifecycle
 import roles
 import scope
@@ -233,7 +234,14 @@ def apply_changes(root: Path, changes: dict[Path, tuple[bytes | None, int | None
             path.unlink(missing_ok=True)
 
 
-def install_project(project: Path, selected: list[str], *, split_mode: str = "ask", init_db: bool = True) -> dict:
+def install_project(
+    project: Path,
+    selected: list[str],
+    *,
+    split_mode: str = "ask",
+    lang: str | None = None,
+    init_db: bool = True,
+) -> dict:
     if project.is_symlink():
         raise ValueError(f"{project}: project root must be a directory, not a link")
     root = project.resolve(strict=True)
@@ -311,7 +319,7 @@ def install_project(project: Path, selected: list[str], *, split_mode: str = "as
 
     migration = None
     if init_db:
-        ctx = scope.enable(mode="project", root=root, split_mode=split_mode)
+        ctx = scope.enable(mode="project", root=root, split_mode=split_mode, lang=lang)
         with scope.locked(ctx.directory):
             scope.materialize(ctx)
             roles.master(ctx)
@@ -390,6 +398,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--split-mode", choices=("ask", "auto"), default="ask", help="默认角色分裂策略")
     parser.add_argument(
+        "--lang", choices=("auto", *i18n.SUPPORTED_LANGS), default=None,
+        help="界面与项目默认语言（不传时交互终端会提示选择，非交互自动检测系统语言）",
+    )
+    parser.add_argument(
         "--global-hosts", nargs="+", choices=choices, default=[],
         help="安装到用户全局 Skill 目录（如 hermes / antigravity / claude-code / trae / kimi / all）",
     )
@@ -402,9 +414,30 @@ def main(argv: list[str] | None = None) -> int:
     if args.project is None and not args.global_hosts and not args.install_cli:
         args.project = Path.cwd()
 
+    chosen_lang = args.lang
+    if chosen_lang is None and args.project is not None and sys.stdin.isatty() and sys.stdout.isatty():
+        print("\nSelect default language for 24 Billys (press Enter for auto-detect):")
+        for idx, code in enumerate(i18n.SUPPORTED_LANGS, 1):
+            print(f"  {idx}. {i18n.LANG_LABELS[code]} ({code})")
+        try:
+            raw_choice = input("Language [1-9 / code / Enter=auto]: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            raw_choice = ""
+        if raw_choice.isdigit() and 1 <= int(raw_choice) <= len(i18n.SUPPORTED_LANGS):
+            chosen_lang = i18n.SUPPORTED_LANGS[int(raw_choice) - 1]
+        elif raw_choice:
+            chosen_lang = i18n.normalize_lang(raw_choice) or "auto"
+        else:
+            chosen_lang = "auto"
+
     try:
         if args.project is not None:
-            res = install_project(args.project.expanduser(), args.agents, split_mode=args.split_mode)
+            res = install_project(
+                args.project.expanduser(),
+                args.agents,
+                split_mode=args.split_mode,
+                lang=chosen_lang,
+            )
             print(f"24 Billys v2 installed in {res['project']} for {', '.join(res['hosts'])}.")
             if res["instructions"]:
                 print("Project instructions: " + ", ".join(res["instructions"]))
