@@ -255,7 +255,7 @@ python3 -m unittest discover -s tests -v
 
 ## Community, Contributing & License
 
-* **Discord Community**: [![Join Discord](https://img.shields.io/badge/Discord-Join%20Community-5865F2?logo=discord&logoColor=white)](https://discord.gg/X2KjFsBKq) — https://discord.gg/X2KjFsBKq
+* **Discord Community**: [![Join Discord](https://img.shields.io/badge/Discord-Join%20Community-5865F2?logo=discord&logoColor=white)](https://discord.gg/X2KjFsBKq)
 * Issues, PRs, new host adapters, and translation improvements are warmly welcome! If **24 Billys** keeps your AI coding sessions sharper and cleaner, consider giving the repo a **Star** ⭐.
 
 Licensed under the [MIT License](LICENSE).

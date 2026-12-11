@@ -206,4 +206,4 @@ python3 -m unittest discover -s tests -v
 
 ## コミュニティ
 
-* **Discord に参加**：[![Join Discord](https://img.shields.io/badge/Discord-コミュニティに参加-5865F2?logo=discord&logoColor=white)](https://discord.gg/X2KjFsBKq) — https://discord.gg/X2KjFsBKq
+* **Discord に参加**：[![Join Discord](https://img.shields.io/badge/Discord-コミュニティに参加-5865F2?logo=discord&logoColor=white)](https://discord.gg/X2KjFsBKq)

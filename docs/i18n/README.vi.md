@@ -196,4 +196,4 @@ Nếu **24 Billys** giúp quy trình code AI của bạn sắc bén hơn, hãy t
 
 ## Cộng đồng
 
-* **Tham gia Discord**: [![Join Discord](https://img.shields.io/badge/Discord-Tham%20gia-5865F2?logo=discord&logoColor=white)](https://discord.gg/X2KjFsBKq) — https://discord.gg/X2KjFsBKq
+* **Tham gia Discord**: [![Join Discord](https://img.shields.io/badge/Discord-Tham%20gia-5865F2?logo=discord&logoColor=white)](https://discord.gg/X2KjFsBKq)
