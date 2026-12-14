@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import stat
 import sys
 import tempfile
@@ -335,6 +336,137 @@ def install_project(
     }
 
 
+def strip_block(path: Path, raw: bytes) -> bytes | None:
+    """Remove only the 24-billys managed marker block; return None if file becomes empty."""
+    bom = codecs.BOM_UTF8 if raw.startswith(codecs.BOM_UTF8) else b""
+    original = raw[len(bom):].decode("utf8")
+    pattern = re.compile(r"(?ms)^" + re.escape(BEGIN) + r"\r?\n.*?^" + re.escape(END) + r"(?:\r?\n){0,2}")
+    if not pattern.search(original):
+        return raw
+    cleaned = pattern.sub("", original, count=1)
+    # Trim leading blank lines left behind if block was at top of file
+    cleaned = re.sub(r"\A(?:\r?\n)+", "", cleaned)
+    if not cleaned.strip():
+        return None
+    return bom + cleaned.encode("utf8")
+
+
+def _prune_empty_dirs(root: Path, start: Path) -> None:
+    cur = start
+    while cur != root and cur.is_dir():
+        try:
+            cur.rmdir()
+        except OSError:
+            break
+        cur = cur.parent
+
+
+def uninstall_project(project: Path, *, purge_data: bool = False) -> dict:
+    """Safely remove 24 Billys host bindings and runtime without touching user code or rules."""
+    if project.is_symlink():
+        raise ValueError(f"{project}: project root must be a directory, not a link")
+    root = project.resolve(strict=True)
+    if (root / ".billy").is_symlink():
+        raise ValueError(f"{root / '.billy'}: refusing to uninstall through symlink")
+
+    removed_files: list[str] = []
+    cleaned_guides: list[str] = []
+
+    root_fd = None
+    if scope.fcntl is not None and hasattr(os, "O_DIRECTORY"):
+        root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+        scope.fcntl.flock(root_fd, scope.fcntl.LOCK_EX)
+    try:
+        guide_paths: set[Path] = {Path("AGENTS.override.md")}
+        dedicated_paths: set[Path] = set()
+        skill_paths: set[Path] = set()
+        for ad in adapters.ADAPTERS.values():
+            if ad.instruction_file:
+                guide_paths.add(Path(ad.instruction_file))
+            if ad.dedicated_rule_file:
+                dedicated_paths.add(Path(ad.dedicated_rule_file))
+            if ad.project_skill_dir:
+                skill_paths.add(Path(ad.project_skill_dir) / "SKILL.md")
+
+        # 1. Strip ONLY our marker block from shared instruction files
+        for rel in sorted(guide_paths):
+            full = root / rel
+            if not full.exists() or full.is_symlink() or not full.is_file():
+                continue
+            raw = full.read_bytes()
+            after = strip_block(rel, raw)
+            if after == raw:
+                continue
+            if after is None:
+                full.unlink()
+                _prune_empty_dirs(root, full.parent)
+                removed_files.append(str(rel))
+            else:
+                scope.atomic(full, after.decode("utf8"))
+                cleaned_guides.append(str(rel))
+
+        # 2. Remove dedicated 24-billys rule files and project skill stubs
+        for rel in sorted(dedicated_paths | skill_paths):
+            full = root / rel
+            if full.exists() and not full.is_symlink() and full.is_file():
+                full.unlink()
+                _prune_empty_dirs(root, full.parent)
+                removed_files.append(str(rel))
+
+        # 3. Remove .billy/runtime/ (and full .billy/ when --purge-data is passed)
+        runtime_dir = root / RUNTIME
+        if runtime_dir.is_dir() and not runtime_dir.is_symlink():
+            shutil.rmtree(runtime_dir)
+            removed_files.append(str(RUNTIME))
+
+        purged_dir = False
+        billy_dir = root / ".billy"
+        if purge_data and billy_dir.is_dir() and not billy_dir.is_symlink():
+            shutil.rmtree(billy_dir)
+            purged_dir = True
+            with scope.locked(scope.billy_home()):
+                reg = scope.registry()
+                reg["projects"] = [p for p in reg["projects"] if p != str(root)]
+                reg["roots"] = [p for p in reg["roots"] if p != str(root)]
+                scope.save_registry(reg)
+    finally:
+        if root_fd is not None:
+            os.close(root_fd)
+
+    return {
+        "project": str(root),
+        "cleaned_guides": cleaned_guides,
+        "removed_files": removed_files,
+        "purged_data": purged_dir,
+    }
+
+
+def uninstall_global_skills(host_ids: list[str]) -> list[str]:
+    if "all" in host_ids:
+        host_ids = [h for h, ad in adapters.ADAPTERS.items() if ad.global_skill_dir]
+    removed = []
+    seen: set[Path] = set()
+    for h in host_ids:
+        ad = adapters.ADAPTERS[h]
+        if not ad.global_skill_dir:
+            continue
+        target_dir = Path(ad.global_skill_dir).expanduser().resolve()
+        if target_dir in seen or not target_dir.is_dir() or target_dir.is_symlink():
+            continue
+        seen.add(target_dir)
+        shutil.rmtree(target_dir)
+        removed.append(str(target_dir))
+    return removed
+
+
+def uninstall_cli_launcher(bin_dir: Path) -> str | None:
+    launcher = bin_dir.expanduser().resolve() / "billy"
+    if launcher.is_file() and not launcher.is_symlink():
+        launcher.unlink()
+        return str(launcher)
+    return None
+
+
 install = install_project
 
 
@@ -409,10 +541,41 @@ def main(argv: list[str] | None = None) -> int:
         "--install-cli", nargs="?", const="~/.local/bin", default=None,
         help="安装全局独立命令行 billy（默认 ~/.local/bin/billy）",
     )
+    parser.add_argument(
+        "--uninstall", action="store_true",
+        help="安全卸载 24 Billys 宿主规则与运行时（保留用户原有规则与 .billy/ 记忆数据）",
+    )
+    parser.add_argument(
+        "--purge-data", action="store_true",
+        help="配合 --uninstall 使用：连同项目内 .billy/ 数据目录一并彻底清空",
+    )
     args = parser.parse_args(argv)
 
     if args.project is None and not args.global_hosts and not args.install_cli:
         args.project = Path.cwd()
+
+    if args.uninstall:
+        try:
+            if args.project is not None:
+                res = uninstall_project(args.project.expanduser(), purge_data=args.purge_data)
+                print(f"24 Billys uninstalled from {res['project']}.")
+                if res["cleaned_guides"]:
+                    print("Cleaned user guides (preserved your rules): " + ", ".join(res["cleaned_guides"]))
+                if res["removed_files"]:
+                    print("Removed files: " + ", ".join(res["removed_files"]))
+                if res["purged_data"]:
+                    print("Purged .billy/ project data completely.")
+                else:
+                    print("Kept .billy/ roles & SQLite data intact (pass --purge-data to delete it too).")
+            if args.global_hosts:
+                removed = uninstall_global_skills(args.global_hosts)
+                print("Removed global skills: " + (", ".join(removed) if removed else "none"))
+            if args.install_cli:
+                removed_cli = uninstall_cli_launcher(Path(args.install_cli))
+                print("Removed CLI launcher: " + (removed_cli or "not found"))
+        except (OSError, ValueError) as error:
+            parser.exit(1, f"24 Billys: {error}\n")
+        return 0
 
     chosen_lang = args.lang
     if chosen_lang is None and args.project is not None and sys.stdin.isatty() and sys.stdout.isatty():

@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../../LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB.svg)](https://www.python.org/)
 [![Dependencies: Zero](https://img.shields.io/badge/零依赖-Python标准库%20%2B%20SQLite-2ea44f.svg)](#为什么选择-24-billys)
-[![Tests: 62 Passing](https://img.shields.io/badge/测试-62%20项全通过-2ea44f.svg)](#兼容性与测试)
+[![Tests: 63 Passing](https://img.shields.io/badge/测试-63%20项全通过-2ea44f.svg)](#兼容性与测试)
 [![Agents](https://img.shields.io/badge/全主流宿主-Antigravity%20%7C%20Claude%20%7C%20Codex%20%7C%20Cursor%20%7C%20Trae%20%7C%20OpenCode%20%7C%20Kimi%20%7C%20Hermes-6f42c1.svg)](../compatibility.md)
 
 [English](../../README.md) | **简体中文** | [繁體中文](./README.zh-TW.md) | [日本語](./README.ja.md) | [한국어](./README.ko.md) | [Español](./README.es.md) | [Türkçe](./README.tr.md) | [Русский](./README.ru.md) | [Tiếng Việt](./README.vi.md)
@@ -90,6 +90,10 @@ python3 install.py --project "/path/to/your-project" --agents all
 
 # 安装到本机所有宿主的全局 Skill 目录 + 安装独立命令 ~/.local/bin/billy
 python3 install.py --global-hosts all --install-cli
+
+# 无痕卸载（仅清理 24 Billys 区块与运行时，绝不碰你原有规则与业务代码；加 --purge-data 可连同 .billy/ 一并清空）
+python3 install.py --project "/path/to/your-project" --uninstall
+python3 install.py --project "/path/to/your-project" --uninstall --purge-data
 ```
 
 ---
@@ -206,7 +210,7 @@ flowchart TD
 
 ## 兼容性与测试
 
-全宿主兼容矩阵见 [docs/compatibility.md](../compatibility.md)。运行全套 62 项零依赖测试：
+全宿主兼容矩阵见 [docs/compatibility.md](../compatibility.md)。运行全套 63 项零依赖测试：
 ```sh
 python3 -m unittest discover -s tests -v
 ```

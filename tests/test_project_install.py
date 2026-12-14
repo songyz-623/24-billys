@@ -184,3 +184,34 @@ class ProjectInstall(BillyCase):
         self.assertEqual(agents.read_bytes(), b"existing guidance")
         self.assertFalse((self.runtime / "scripts/billy_cli.py").exists())
         self.assertEqual(list(self.cwd.rglob(".24-billys-*")), [])
+
+    def test_uninstall_preserves_user_rules_and_optional_purge_data(self):
+        claude = self.cwd / "CLAUDE.md"
+        claude.write_text("# My Existing Project Rules\nKeep diffs small.\n", encoding="utf8")
+
+        res = self.install("--agents", "all")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("BEGIN 24-billys", claude.read_text(encoding="utf8"))
+        self.assertTrue((self.cwd / ".cursor/rules/24-billys.mdc").is_file())
+        self.assertTrue((self.cwd / ".billy/billy.db").is_file())
+
+        # 1. Default --uninstall cleans 24-billys markers/stubs/runtime, preserves user rules AND .billy/ data
+        u1 = subprocess.run(
+            [sys.executable, str(self.installer), "--project", str(self.cwd), "--uninstall"],
+            text=True, capture_output=True, env=self.env,
+        )
+        self.assertEqual(u1.returncode, 0, u1.stderr)
+        self.assertEqual(claude.read_text(encoding="utf8"), "# My Existing Project Rules\nKeep diffs small.\n")
+        self.assertFalse((self.cwd / "AGENTS.md").exists())
+        self.assertFalse((self.cwd / ".cursor/rules/24-billys.mdc").exists())
+        self.assertFalse((self.cwd / ".billy/runtime").exists())
+        self.assertTrue((self.cwd / ".billy/billy.db").is_file())
+
+        # 2. --uninstall --purge-data removes .billy/ completely with zero residue
+        u2 = subprocess.run(
+            [sys.executable, str(self.installer), "--project", str(self.cwd), "--uninstall", "--purge-data"],
+            text=True, capture_output=True, env=self.env,
+        )
+        self.assertEqual(u2.returncode, 0, u2.stderr)
+        self.assertFalse((self.cwd / ".billy").exists())
+        self.assertEqual(claude.read_text(encoding="utf8"), "# My Existing Project Rules\nKeep diffs small.\n")

@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB.svg)](https://www.python.org/)
 [![Dependencies: Zero](https://img.shields.io/badge/Dependencies-Zero%20(Stdlib%20%2B%20SQLite)-2ea44f.svg)](#why-24-billys)
-[![Tests: 62 Passing](https://img.shields.io/badge/Tests-62%20Passing-2ea44f.svg)](#compatibility--testing)
+[![Tests: 63 Passing](https://img.shields.io/badge/Tests-63%20Passing-2ea44f.svg)](#compatibility--testing)
 [![Agents](https://img.shields.io/badge/Agents-Antigravity%20%7C%20Claude%20%7C%20Codex%20%7C%20Cursor%20%7C%20Trae%20%7C%20OpenCode%20%7C%20Kimi%20%7C%20Hermes-6f42c1.svg)](docs/compatibility.md)
 
 **English** | [简体中文](./docs/i18n/README.zh-CN.md) | [繁體中文](./docs/i18n/README.zh-TW.md) | [日本語](./docs/i18n/README.ja.md) | [한국어](./docs/i18n/README.ko.md) | [Español](./docs/i18n/README.es.md) | [Türkçe](./docs/i18n/README.tr.md) | [Русский](./docs/i18n/README.ru.md) | [Tiếng Việt](./docs/i18n/README.vi.md)
@@ -92,6 +92,10 @@ python3 install.py --project "/path/to/your-project" --agents all
 
 # Install self-contained global skills across all hosts + standalone CLI (~/.local/bin/billy)
 python3 install.py --global-hosts all --install-cli
+
+# Cleanly uninstall from a project (preserves your own rules & .billy/ data; add --purge-data to remove .billy/ too)
+python3 install.py --project "/path/to/your-project" --uninstall
+python3 install.py --project "/path/to/your-project" --uninstall --purge-data
 ```
 
 ---
@@ -247,7 +251,7 @@ Set `BILLY_READER=<role_id>` to enforce hard CLI-level RBAC isolation during rea
 
 See the complete host compatibility matrix in [docs/compatibility.md](docs/compatibility.md).
 
-Run the full zero-dependency automated test suite (62 tests):
+Run the full zero-dependency automated test suite (63 tests):
 ```sh
 python3 -m unittest discover -s tests -v
 ```
