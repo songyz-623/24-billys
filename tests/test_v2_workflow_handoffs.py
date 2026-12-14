@@ -107,6 +107,40 @@ class V2WorkflowTests(BillyCase):
         self.assertIn("设计师", html_out.read_text(encoding="utf8"))
         self.assertIn("设计登录页", html_out.read_text(encoding="utf8"))
 
+    def test_cli_abort_config_timeout_and_zero_ui_import_overhead(self):
+        self.assertEqual(self.run_cli(["init"]).returncode, 0)
+        self.assertEqual(self.run_cli(["persona", "create", "设计师", "--do", "视觉设计"]).returncode, 0)
+        self.assertEqual(self.run_cli(["brief", "设计师", "--task", "画原型"]).returncode, 0)
+
+        ab_human = self.run_cli(["abort", "设计师", "--reason", "用户取消"])
+        self.assertEqual(ab_human.returncode, 0, ab_human.stderr)
+        self.assertIn("已撤灯", ab_human.stdout)
+        self.assertIn("用户取消", ab_human.stdout)
+
+        ab_json = self.run_cli(["--json", "abort", "设计师", "--reason", "timeout"])
+        self.assertEqual(ab_json.returncode, 0, ab_json.stderr)
+        data = json.loads(ab_json.stdout)
+        self.assertTrue(data["aborted"])
+        self.assertEqual(data["reason"], "timeout")
+
+        cfg_res = self.run_cli(["--json", "config", "--spotlight-timeout", "45"])
+        self.assertEqual(cfg_res.returncode, 0, cfg_res.stderr)
+        self.assertEqual(json.loads(cfg_res.stdout)["config"]["spotlight_timeout_minutes"], 45)
+
+        # Verify zero-overhead lazy import: route/brief/abort/finish never load ui_state or ui_server
+        probe = (
+            "import sys; sys.path.insert(0, r'" + str(ROOT / "skills" / "24-billys" / "scripts") + "');"
+            "import billy_cli;"
+            "billy_cli.execute('workflow.route', {'task': '设计登录页'});"
+            "billy_cli.execute('workflow.brief', {'role': '设计师', 'task': '画原型'});"
+            "billy_cli.execute('workflow.abort', {'role': '设计师', 'reason': 'check'});"
+            "assert 'ui_state' not in sys.modules and 'ui_server' not in sys.modules;"
+            "print('OK')"
+        )
+        res = subprocess.run([sys.executable, "-c", probe], text=True, capture_output=True, cwd=self.cwd, env=self.env)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(res.stdout.strip(), "OK")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -590,21 +590,71 @@ function renderPixelIconHtml(kind, pxSize){
   return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="display:inline-block;vertical-align:middle;shape-rendering:crispEdges;margin-top:-2px">${body}</svg>`;
 }
 
-function effectiveSpotlight(){
+function effectiveSpotlights(){
+  const defaultBudget = (STATE.spotlight && STATE.spotlight.budget_tokens) || 2500;
   if (REPLAY_IDX >= 0 && STATE.replay_steps && STATE.replay_steps[REPLAY_IDX]) {
     const st = STATE.replay_steps[REPLAY_IDX];
-    const r = STATE.roles.find(x => x.id === st.role_id) || STATE.roles[0];
+    if (Array.isArray(st.spotlights)) {
+      return st.spotlights.map(item => {
+        const r = STATE.roles.find(x => x.id === item.role_id);
+        return {
+          role_id: item.role_id,
+          role_name: r ? displayName(r) : (item.role_name || item.role_id),
+          status: item.status || "in_spot",
+          task: item.task || st.task,
+          estimated_tokens: Number(item.estimated_tokens != null ? item.estimated_tokens : (st.tokens || 0)),
+          budget_tokens: Number(item.budget_tokens || defaultBudget),
+        };
+      });
+    }
+    if (st.status === "in_spot") {
+      const r = STATE.roles.find(x => x.id === st.role_id) || STATE.roles[0];
+      return [{
+        role_id: st.role_id,
+        role_name: displayName(r),
+        status: "in_spot",
+        task: st.task,
+        estimated_tokens: Number(st.tokens || 0),
+        budget_tokens: defaultBudget,
+      }];
+    }
+    return [];
+  }
+  const raw = Array.isArray(STATE.spotlights) ? STATE.spotlights : [];
+  return raw.map(item => {
+    const r = STATE.roles.find(x => x.id === item.role_id);
+    return Object.assign({}, item, {
+      role_name: r ? displayName(r) : item.role_name,
+    });
+  });
+}
+
+function effectiveSpotlight(){
+  const activeSpots = effectiveSpotlights();
+  if (REPLAY_IDX >= 0 && STATE.replay_steps && STATE.replay_steps[REPLAY_IDX]) {
+    const st = STATE.replay_steps[REPLAY_IDX];
+    const focused = activeSpots.find(s => s.role_id === SELECTED_ROLE) || activeSpots[0];
+    const r = STATE.roles.find(x => x.id === (focused ? focused.role_id : st.role_id)) || STATE.roles[0];
     const isZh = LANG === "zh-CN" || LANG === "zh-TW";
     return {
-      role_id: st.role_id,
+      role_id: focused ? focused.role_id : st.role_id,
       role_name: displayName(r),
-      status: st.status,
-      task: st.task,
-      estimated_tokens: st.tokens,
-      budget_tokens: STATE.spotlight.budget_tokens,
+      status: focused ? focused.status : st.status,
+      task: focused ? focused.task : st.task,
+      estimated_tokens: focused ? focused.estimated_tokens : st.tokens,
+      budget_tokens: (focused && focused.budget_tokens) || STATE.spotlight.budget_tokens,
       active_handoff_id: st.active_handoff_id,
       caption: isZh ? st.caption_zh : st.caption,
+      parallel_count: activeSpots.length,
     };
+  }
+  if (activeSpots.length > 0) {
+    const focused = activeSpots.find(s => s.role_id === SELECTED_ROLE) || activeSpots[activeSpots.length - 1];
+    return Object.assign({}, focused, {
+      active_handoff_id: STATE.handoffs[0] ? STATE.handoffs[0].id : null,
+      caption: `${focused.role_name} · ${focused.task}`,
+      parallel_count: activeSpots.length,
+    });
   }
   const sp = STATE.spotlight;
   const r = STATE.roles.find(x => x.id === sp.role_id);
@@ -612,6 +662,7 @@ function effectiveSpotlight(){
     role_name: r ? displayName(r) : sp.role_name,
     active_handoff_id: STATE.handoffs[0] ? STATE.handoffs[0].id : null,
     caption: `${r ? displayName(r) : sp.role_name} · ${sp.task}`,
+    parallel_count: 0,
   });
 }
 
@@ -675,7 +726,14 @@ function renderTopAndKpis(){
   document.getElementById("k-excl").innerHTML = `${isolated} ${renderPixelIconHtml("brain", 2)}`;
 
   document.getElementById("k-mem").textContent = `${m.total_memories} / ${m.total_handoffs}`;
-  document.getElementById("stage-meta").textContent = STATE.project.split_mode.toUpperCase();
+  const stageMeta = document.getElementById("stage-meta");
+  if (sp.parallel_count && sp.parallel_count >= 2) {
+    stageMeta.className = "px-tag demo";
+    stageMeta.textContent = `${sp.parallel_count} ${t("on_duty")}`;
+  } else {
+    stageMeta.className = "px-tag";
+    stageMeta.textContent = STATE.project.split_mode.toUpperCase();
+  }
 
   document.getElementById("cnt-mem").textContent = visibleMemoriesFor(SELECTED_ROLE).length;
   document.getElementById("cnt-ho").textContent = STATE.handoffs.length;
@@ -706,26 +764,50 @@ function renderArena(){
   const svg = document.getElementById("arena");
   const CX = 380, CY = 240;
   const sp = effectiveSpotlight();
-  const spotId = sp.role_id;
-  const spotChanged = LAST_SPOT_ROLE !== null && LAST_SPOT_ROLE !== spotId;
-  LAST_SPOT_ROLE = spotId;
-
+  const activeSpots = effectiveSpotlights();
   const allRoles = STATE.roles || [];
-  const spotRole = allRoles.find(r => r.id === spotId) || allRoles[0];
 
-  // Stage overflow guard: cap stage rim at 8 personas so even 50-persona teams stay crystal-clear
+  // Resolve main stage spotlights (1..3) and overflow duty roles (4+)
+  let mainSpots = [];
+  const overflowDutyMap = {};
+  if (activeSpots.length === 0) {
+    const fallbackRole = allRoles.find(r => r.id === sp.role_id) || allRoles[0];
+    if (fallbackRole) {
+      mainSpots = [{
+        role_id: fallbackRole.id,
+        estimated_tokens: sp.estimated_tokens,
+        status: sp.status,
+      }];
+    }
+  } else {
+    mainSpots = activeSpots.slice(0, 3);
+    activeSpots.slice(3).forEach(item => { overflowDutyMap[item.role_id] = item; });
+  }
+
+  const mainSpotMap = {};
+  mainSpots.forEach((s, i) => { mainSpotMap[s.role_id] = Object.assign({ slotIdx: i }, s); });
+  const spotSig = mainSpots.map(s => s.role_id).join(",");
+  const spotChanged = LAST_SPOT_ROLE !== null && LAST_SPOT_ROLE !== spotSig;
+  LAST_SPOT_ROLE = spotSig;
+
+  const spotRoles = mainSpots.map(s => allRoles.find(r => r.id === s.role_id)).filter(Boolean);
+  const spotIdSet = new Set(spotRoles.map(r => r.id));
+  const spotCount = Math.max(1, spotRoles.length);
+
+  // Stage overflow guard: cap total visible stage personas so even 50-persona teams stay crystal-clear
   let rolesList = allRoles;
   const rosterBar = document.getElementById("roster-bar");
-  if (allRoles.length > 9) {
+  const maxOthers = spotCount === 1 ? 8 : 6;
+  if (allRoles.length > spotRoles.length + maxOthers) {
     const hoIds = new Set();
     (STATE.handoffs || []).slice(0, 6).forEach(h => { hoIds.add(h.from_role); hoIds.add(h.to_role); });
-    const others = allRoles.filter(r => !spotRole || r.id !== spotRole.id);
+    const others = allRoles.filter(r => !spotIdSet.has(r.id));
     others.sort((a, b) => {
-      const sa = (a.id === SELECTED_ROLE ? 100 : 0) + (hoIds.has(a.id) ? 30 : 0) + (a.status === "active" ? 10 : 0);
-      const sb = (b.id === SELECTED_ROLE ? 100 : 0) + (hoIds.has(b.id) ? 30 : 0) + (b.status === "active" ? 10 : 0);
+      const sa = (overflowDutyMap[a.id] ? 200 : 0) + (a.id === SELECTED_ROLE ? 100 : 0) + (hoIds.has(a.id) ? 30 : 0) + (a.status === "active" ? 10 : 0);
+      const sb = (overflowDutyMap[b.id] ? 200 : 0) + (b.id === SELECTED_ROLE ? 100 : 0) + (hoIds.has(b.id) ? 30 : 0) + (b.status === "active" ? 10 : 0);
       return sb - sa;
     });
-    rolesList = (spotRole ? [spotRole] : []).concat(others.slice(0, 8));
+    rolesList = spotRoles.concat(others.slice(0, maxOthers));
     rosterBar.style.display = "flex";
     rosterBar.innerHTML = `<span class="roster-lbl">${allRoles.length}</span>` + allRoles.map(r =>
       `<button class="step-pill ${r.id === SELECTED_ROLE ? "active" : ""}" data-pick="${esc(r.id)}">${esc(displayName(r))}</button>`
@@ -737,32 +819,69 @@ function renderArena(){
     rosterBar.style.display = "none";
   }
 
-  const orbitRoles = rolesList.filter(r => !spotRole || r.id !== spotRole.id);
+  // Spotlight geometry profiles for 1, 2, or 3 parallel beams
+  const SLOT_CONFIGS = {
+    1: [{ x: 380, y: 226, pxSize: 5, lampW: 68, coneHalfW: 162, floorRx: 146, floorRy: 44, dustCount: 8 }],
+    2: [
+      { x: 245, y: 206, pxSize: 4, lampW: 54, coneHalfW: 98, floorRx: 86, floorRy: 26, dustCount: 4 },
+      { x: 515, y: 206, pxSize: 4, lampW: 54, coneHalfW: 98, floorRx: 86, floorRy: 26, dustCount: 4 },
+    ],
+    3: [
+      { x: 175, y: 200, pxSize: 4, lampW: 48, coneHalfW: 78, floorRx: 70, floorRy: 22, dustCount: 3 },
+      { x: 380, y: 200, pxSize: 4, lampW: 48, coneHalfW: 78, floorRx: 70, floorRy: 22, dustCount: 3 },
+      { x: 585, y: 200, pxSize: 4, lampW: 48, coneHalfW: 78, floorRx: 70, floorRy: 22, dustCount: 3 },
+    ],
+  };
+  const slotDefs = SLOT_CONFIGS[spotCount] || SLOT_CONFIGS[1];
 
   const pos = {};
-  if (spotRole) pos[spotRole.id] = { x: CX, y: CY - 14, isSpot: true };
+  spotRoles.forEach((r, i) => {
+    const cfg = slotDefs[i];
+    pos[r.id] = { x: cfg.x, y: cfg.y, isSpot: true, pxSize: cfg.pxSize, slotIdx: i };
+  });
 
+  const orbitRoles = rolesList.filter(r => !spotIdSet.has(r.id));
   const activeOrbit = orbitRoles.filter(r => r.status === "active");
   const dormantOrbit = orbitRoles.filter(r => r.status !== "active");
 
-  const presetCoords = {
-    1: [[156, 252]],
-    2: [[148, 242], [612, 242]],
-    3: [[140, 212], [620, 212], [210, 344]],
-    4: [[144, 186], [616, 186], [202, 342], [558, 342]],
-  };
-  const coords = presetCoords[activeOrbit.length];
-  activeOrbit.forEach((r, i) => {
-    if (coords) {
-      pos[r.id] = { x: coords[i][0], y: coords[i][1], isSpot: false, idx: i };
-    } else {
-      const ang = (-0.18 * Math.PI) + (i * (1.42 * Math.PI) / Math.max(activeOrbit.length - 1, 1));
-      pos[r.id] = { x: Math.round(CX + Math.cos(ang) * 255), y: Math.round(CY + Math.sin(ang) * 145), isSpot: false, idx: i };
-    }
-  });
-  dormantOrbit.forEach((r, i) => {
-    pos[r.id] = { x: 76 + i * 74, y: 334, isSpot: false, dormant: true, idx: i };
-  });
+  if (spotCount === 1) {
+    const presetCoords = {
+      1: [[156, 252]],
+      2: [[148, 242], [612, 242]],
+      3: [[140, 212], [620, 212], [210, 344]],
+      4: [[144, 186], [616, 186], [202, 342], [558, 342]],
+    };
+    const coords = presetCoords[activeOrbit.length];
+    activeOrbit.forEach((r, i) => {
+      if (coords) {
+        pos[r.id] = { x: coords[i][0], y: coords[i][1], isSpot: false, idx: i };
+      } else {
+        const ang = (-0.18 * Math.PI) + (i * (1.42 * Math.PI) / Math.max(activeOrbit.length - 1, 1));
+        pos[r.id] = { x: Math.round(CX + Math.cos(ang) * 255), y: Math.round(CY + Math.sin(ang) * 145), isSpot: false, idx: i };
+      }
+    });
+    dormantOrbit.forEach((r, i) => {
+      pos[r.id] = { x: 76 + i * 74, y: 334, isSpot: false, dormant: true, idx: i };
+    });
+  } else {
+    // Parallel multi-spotlight mode: place all non-spot roles cleanly along the lower stage apron
+    const apronRoles = activeOrbit.concat(dormantOrbit);
+    const apronY = spotCount === 2 ? 346 : 348;
+    const minX = 96, maxX = 664;
+    apronRoles.forEach((r, i) => {
+      const x = apronRoles.length === 1
+        ? CX
+        : Math.round(minX + (i * (maxX - minX)) / (apronRoles.length - 1));
+      pos[r.id] = {
+        x,
+        y: apronY,
+        isSpot: false,
+        dormant: r.status !== "active",
+        overflowDuty: Boolean(overflowDutyMap[r.id]),
+        idx: i,
+      };
+    });
+  }
 
   const parts = [];
   const topBadges = [];
@@ -776,41 +895,57 @@ function renderArena(){
     parts.push(`<line x1="0" y1="${gy}" x2="760" y2="${gy}" stroke="#0d1324" stroke-width="1"/>`);
   }
 
-  // Overhead pixel stage truss + spotlight lamp
+  // Overhead pixel stage truss
   parts.push(`<rect x="0" y="0" width="760" height="12" fill="#0d1220"/>`);
   parts.push(`<rect x="0" y="12" width="760" height="2" fill="#232f4d"/>`);
   for (let tx = 16; tx < 760; tx += 36) {
     parts.push(`<rect x="${tx}" y="3" width="12" height="6" fill="#182238"/>`);
   }
-  parts.push(`<rect x="${CX-34}" y="4" width="68" height="14" fill="#1b243b" stroke="#475985" stroke-width="2"/>`);
-  parts.push(`<rect x="${CX-24}" y="16" width="48" height="6" fill="#f5c451"/>`);
-  parts.push(`<rect x="${CX-16}" y="18" width="32" height="4" fill="#fff3c4"/>`);
 
-  // Stepped 8-bit volumetric spotlight cone with subtle vintage tungsten pulse
-  parts.push(`<g class="lamp-pulse">`);
-  parts.push(`<polygon points="${CX-24},22 ${CX+24},22 ${CX+162},${CY+64} ${CX-162},${CY+64}" fill="rgba(245,196,81,0.08)"/>`);
-  parts.push(`<polygon points="${CX-18},22 ${CX+18},22 ${CX+120},${CY+52} ${CX-120},${CY+52}" fill="rgba(245,196,81,0.12)"/>`);
-  parts.push(`<polygon points="${CX-12},22 ${CX+12},22 ${CX+78},${CY+40} ${CX-78},${CY+40}" fill="rgba(255,235,148,0.10)"/>`);
-  for (let sy = 36; sy < CY + 54; sy += 12) {
-    const tFrac = (sy - 22) / (CY + 44);
-    const halfW = Math.round(20 + tFrac * 118);
-    parts.push(`<rect x="${CX - halfW}" y="${sy}" width="${halfW * 2}" height="2" fill="rgba(255,235,148,0.05)"/>`);
-  }
-  parts.push(`</g>`);
+  // Render dynamic overhead lamps, volumetric beams, dust motes & floor ellipses (1..3 spotlights)
+  slotDefs.slice(0, spotCount).forEach((slot, sIdx) => {
+    const sx = slot.x;
+    const floorY = slot.y + (slot.pxSize * 7) + 25;
+    const lampHalf = Math.round(slot.lampW / 2);
+    const bulbHalf = Math.round(lampHalf * 0.72);
+    const coreHalf = Math.round(lampHalf * 0.48);
+    const midHalf = Math.round(slot.coneHalfW * 0.74);
+    const innerHalf = Math.round(slot.coneHalfW * 0.48);
 
-  // 8 drifting pixel dust motes inside the spotlight beam
-  const dust = [
-    [CX-44,78,3,0.0],[CX+30,96,4,0.4],[CX-14,126,3,0.9],[CX+58,148,3,1.3],
-    [CX-68,166,4,1.8],[CX+16,60,3,2.2],[CX-26,184,3,2.7],[CX+42,118,3,3.0]
-  ];
-  dust.forEach(([dx, dy, sz, delay]) => {
-    parts.push(`<rect class="dust-fall" style="animation-delay:${delay}s" x="${dx}" y="${dy}" width="${sz}" height="${sz}" fill="#ffe484" opacity="0.7"/>`);
+    // Lamp fixture on truss
+    parts.push(`<rect x="${sx - lampHalf}" y="4" width="${slot.lampW}" height="14" fill="#1b243b" stroke="#475985" stroke-width="2"/>`);
+    parts.push(`<rect x="${sx - bulbHalf}" y="16" width="${bulbHalf * 2}" height="6" fill="#f5c451"/>`);
+    parts.push(`<rect x="${sx - coreHalf}" y="18" width="${coreHalf * 2}" height="4" fill="#fff3c4"/>`);
+
+    // Stepped 8-bit volumetric spotlight cone
+    const pulseDelay = sIdx > 0 ? `style="animation-delay:${(sIdx * 0.65).toFixed(2)}s"` : "";
+    parts.push(`<g class="lamp-pulse" ${pulseDelay}>`);
+    parts.push(`<polygon points="${sx - bulbHalf},22 ${sx + bulbHalf},22 ${sx + slot.coneHalfW},${floorY + 18} ${sx - slot.coneHalfW},${floorY + 18}" fill="rgba(245,196,81,0.08)"/>`);
+    parts.push(`<polygon points="${sx - coreHalf - 3},22 ${sx + coreHalf + 3},22 ${sx + midHalf},${floorY + 8} ${sx - midHalf},${floorY + 8}" fill="rgba(245,196,81,0.12)"/>`);
+    parts.push(`<polygon points="${sx - coreHalf + 2},22 ${sx + coreHalf - 2},22 ${sx + innerHalf},${floorY - 2} ${sx - innerHalf},${floorY - 2}" fill="rgba(255,235,148,0.10)"/>`);
+    for (let sy = 36; sy < floorY + 8; sy += 12) {
+      const tFrac = (sy - 22) / Math.max(floorY - 8, 1);
+      const halfW = Math.round(bulbHalf * 0.8 + tFrac * (slot.coneHalfW * 0.72));
+      parts.push(`<rect x="${sx - halfW}" y="${sy}" width="${halfW * 2}" height="2" fill="rgba(255,235,148,0.05)"/>`);
+    }
+    parts.push(`</g>`);
+
+    // Drifting pixel dust motes inside each beam
+    const dustOffsets = [
+      [-0.28, 76, 3, 0.0], [0.22, 96, 4, 0.5], [-0.10, 126, 3, 1.0], [0.34, 148, 3, 1.4],
+      [-0.42, 166, 4, 1.9], [0.12, 60, 3, 2.3], [-0.18, 184, 3, 2.8], [0.28, 118, 3, 3.1],
+    ];
+    dustOffsets.slice(0, slot.dustCount).forEach(([rxFrac, dy, sz, delay]) => {
+      const dx = Math.round(sx + rxFrac * slot.coneHalfW);
+      const dly = (delay + sIdx * 0.45).toFixed(2);
+      parts.push(`<rect class="dust-fall" style="animation-delay:${dly}s" x="${dx}" y="${dy}" width="${sz}" height="${sz}" fill="#ffe484" opacity="0.7"/>`);
+    });
+
+    // Illuminated concentric pixel stage floor
+    parts.push(`<ellipse cx="${sx}" cy="${floorY + 2}" rx="${slot.floorRx}" ry="${slot.floorRy}" fill="rgba(245,196,81,0.07)" stroke="#6e5318" stroke-width="2" stroke-dasharray="6 6"/>`);
+    parts.push(`<ellipse class="ring-pulse" cx="${sx}" cy="${floorY}" rx="${Math.round(slot.floorRx * 0.73)}" ry="${Math.round(slot.floorRy * 0.68)}" fill="rgba(245,196,81,0.14)" stroke="#f5c451" stroke-width="2"/>`);
+    parts.push(`<ellipse cx="${sx}" cy="${floorY - 2}" rx="${Math.round(slot.floorRx * 0.44)}" ry="${Math.round(slot.floorRy * 0.41)}" fill="rgba(255,235,148,0.23)"/>`);
   });
-
-  // Illuminated concentric pixel stage floor ("THE SPOT")
-  parts.push(`<ellipse cx="${CX}" cy="${CY+46}" rx="146" ry="44" fill="rgba(245,196,81,0.07)" stroke="#6e5318" stroke-width="2" stroke-dasharray="6 6"/>`);
-  parts.push(`<ellipse class="ring-pulse" cx="${CX}" cy="${CY+44}" rx="106" ry="30" fill="rgba(245,196,81,0.14)" stroke="#f5c451" stroke-width="2"/>`);
-  parts.push(`<ellipse cx="${CX}" cy="${CY+42}" rx="64" ry="18" fill="rgba(255,235,148,0.23)"/>`);
 
   // Handoff pixel beams + flying 8-bit envelope + arrival pixel sparkle
   const inReplay = REPLAY_IDX >= 0;
@@ -853,19 +988,27 @@ function renderArena(){
     if (!p) return;
     const isSelected = r.id === SELECTED_ROLE;
     const isSpot = p.isSpot;
+    const isOverflowDuty = Boolean(p.overflowDuty);
     const isDormant = r.status === "dormant";
     const accent = r.accent || "#38e8ff";
     const dName = displayName(r);
-    const pxSize = isSpot ? 5 : (isDormant ? 3 : 4);
+    const pxSize = isSpot ? (p.pxSize || 5) : (isDormant ? 3 : 4);
     const spriteH = 14 * pxSize;
+    const spotEntry = mainSpotMap[r.id] || overflowDutyMap[r.id] || null;
 
     parts.push(`<g class="node-group ${isSpot && spotChanged ? "spot-enter" : ""}" data-role="${esc(r.id)}">`);
 
     if (isSpot) {
-      parts.push(`<ellipse cx="${p.x}" cy="${p.y + spriteH/2 + 4}" rx="34" ry="9" fill="#000" opacity="0.62"/>`);
-      parts.push(`<g class="cursor-bob">
-        <polygon points="${p.x-8},${p.y - spriteH/2 - 22} ${p.x+8},${p.y - spriteH/2 - 22} ${p.x},${p.y - spriteH/2 - 11}" fill="#f5c451" stroke="#000" stroke-width="2"/>
+      parts.push(`<ellipse cx="${p.x}" cy="${p.y + spriteH/2 + 4}" rx="${pxSize === 5 ? 34 : 28}" ry="${pxSize === 5 ? 9 : 7}" fill="#000" opacity="0.62"/>`);
+      const curDelay = p.slotIdx ? `style="animation-delay:${(p.slotIdx * 0.24).toFixed(2)}s"` : "";
+      parts.push(`<g class="cursor-bob" ${curDelay}>
+        <polygon points="${p.x-8},${p.y - spriteH/2 - 20} ${p.x+8},${p.y - spriteH/2 - 20} ${p.x},${p.y - spriteH/2 - 9}" fill="#f5c451" stroke="#000" stroke-width="2"/>
       </g>`);
+    } else if (isOverflowDuty) {
+      // 4+ high-concurrency on-duty role: golden pulsing duty halo + golden pedestal
+      parts.push(`<ellipse class="ring-pulse" cx="${p.x}" cy="${p.y + spriteH/2 + 2}" rx="42" ry="13" fill="rgba(245,196,81,0.16)" stroke="#f5c451" stroke-width="2"/>`);
+      parts.push(`<rect class="plate" x="${p.x - 32}" y="${p.y + spriteH/2 - 4}" width="64" height="12" fill="#1d1709" stroke="${isSelected ? "#ffffff" : "#f5c451"}" stroke-width="2"/>`);
+      parts.push(`<rect x="${p.x - 29}" y="${p.y + spriteH/2 + 8}" width="64" height="3" fill="#000"/>`);
     } else {
       const pedW = isDormant ? 48 : 64;
       parts.push(`<rect class="plate" x="${p.x - pedW/2}" y="${p.y + spriteH/2 - 4}" width="${pedW}" height="12" fill="#0d1324" stroke="${isSelected ? "#ffffff" : (isDormant ? "#2d3752" : accent)}" stroke-width="2"/>`);
@@ -882,10 +1025,13 @@ function renderArena(){
     }
 
     // Character pixel sprite (2-frame blink/glint + bobbing!)
-    const bobClass = isSpot ? "hero-bob" : (isDormant ? "" : "idle-bob");
-    const bobDelay = (!isSpot && !isDormant) ? `style="animation-delay:${((p.idx || 0) * 0.55).toFixed(2)}s"` : "";
+    const isAnimatedDuty = isSpot || isOverflowDuty;
+    const bobClass = isAnimatedDuty ? "hero-bob" : (isDormant ? "" : "idle-bob");
+    const bobDelay = isSpot
+      ? (p.slotIdx ? `style="animation-delay:${(p.slotIdx * 0.28).toFixed(2)}s"` : "")
+      : (!isDormant ? `style="animation-delay:${((p.idx || 0) * 0.55).toFixed(2)}s"` : "");
     parts.push(`<g class="${bobClass}" ${bobDelay}>`);
-    parts.push(renderPixelSprite(r, p.x, p.y, pxSize, isDormant, isSpot));
+    parts.push(renderPixelSprite(r, p.x, p.y, pxSize, isDormant, isAnimatedDuty));
     parts.push(`</g>`);
 
     // Dual staggered floating z / Z pixels for sleeping personas
@@ -895,12 +1041,15 @@ function renderArena(){
     }
 
     // Minimalist nameplate
-    const labelY = p.y + spriteH/2 + (isSpot ? 24 : 24);
+    const labelY = p.y + spriteH/2 + 24;
     const nameW = Math.max(66, dName.length * 9 + 22);
     if (!isSpot) {
-      parts.push(`<rect x="${p.x - nameW/2}" y="${labelY - 12}" width="${nameW}" height="18" fill="#090d1a" stroke="${isSelected ? "#fff" : "#283454"}" stroke-width="1.5"/>`);
-      parts.push(`<text x="${p.x}" y="${labelY + 1}" text-anchor="middle" fill="${isDormant ? "#7c8ba8" : "#eef2ff"}" font-size="11" font-family="ui-monospace,monospace" font-weight="800">${esc(dName)}</text>`);
-      if (!isDormant) {
+      const borderCol = isSelected ? "#fff" : (isOverflowDuty ? "#f5c451" : "#283454");
+      parts.push(`<rect x="${p.x - nameW/2}" y="${labelY - 12}" width="${nameW}" height="18" fill="${isOverflowDuty ? "#1b1508" : "#090d1a"}" stroke="${borderCol}" stroke-width="1.5"/>`);
+      parts.push(`<text x="${p.x}" y="${labelY + 1}" text-anchor="middle" fill="${isDormant ? "#7c8ba8" : (isOverflowDuty ? "#ffe484" : "#eef2ff")}" font-size="11" font-family="ui-monospace,monospace" font-weight="800">${esc(dName)}</text>`);
+      if (isOverflowDuty && spotEntry) {
+        parts.push(`<text x="${p.x}" y="${labelY + 17}" text-anchor="middle" fill="#ffe484" font-size="10.5" font-family="ui-monospace,monospace" font-weight="700">${spotEntry.estimated_tokens} tok</text>`);
+      } else if (!isDormant) {
         const sy = labelY + 15;
         parts.push(`<text x="${p.x - 16}" y="${sy + 3}" text-anchor="end" fill="#8f9db8" font-size="10" font-family="ui-monospace,monospace" font-weight="700">${r.private_memories}</text>`);
         parts.push(renderPixelIconGroup("brain", p.x - 8, sy, 1));
@@ -908,8 +1057,12 @@ function renderArena(){
         parts.push(renderPixelIconGroup("globe", p.x + 18, sy, 1));
       }
     } else {
-      parts.push(`<text x="${p.x}" y="${labelY + 2}" text-anchor="middle" fill="#ffffff" font-size="14.5" font-family="ui-monospace,monospace" font-weight="800">${esc(dName)}</text>`);
-      parts.push(`<text x="${p.x}" y="${labelY + 19}" text-anchor="middle" fill="#ffe484" font-size="11" font-family="ui-monospace,monospace" font-weight="700">${sp.estimated_tokens} tok</text>`);
+      const tokVal = spotEntry ? spotEntry.estimated_tokens : sp.estimated_tokens;
+      if (spotCount > 1 && isSelected) {
+        parts.push(`<rect x="${p.x - nameW/2 - 4}" y="${labelY - 13}" width="${nameW + 8}" height="20" fill="rgba(9,13,26,0.82)" stroke="#ffffff" stroke-width="1.5"/>`);
+      }
+      parts.push(`<text x="${p.x}" y="${labelY + 2}" text-anchor="middle" fill="#ffffff" font-size="${pxSize === 5 ? 14.5 : 13}" font-family="ui-monospace,monospace" font-weight="800">${esc(dName)}</text>`);
+      parts.push(`<text x="${p.x}" y="${labelY + 19}" text-anchor="middle" fill="#ffe484" font-size="11" font-family="ui-monospace,monospace" font-weight="700">${tokVal} tok</text>`);
     }
 
     parts.push(`</g>`);

@@ -433,6 +433,27 @@ def finish(
     }
 
 
+def abort(
+    ctx: scope.Scope,
+    db,
+    role: str,
+    reason: str = "",
+) -> dict:
+    """Cancel an in-progress spotlight assignment (e.g. interrupted Subagent) cleanly."""
+    card = roles.show(ctx, role)
+    role_id = card["id"]
+    clean_reason = (reason or "").strip()
+    sessions.log_event(ctx, db, "abort", role_id, {
+        "reason": clean_reason,
+    })
+    return {
+        "aborted": True,
+        "role_id": role_id,
+        "role_name": card["name"],
+        "reason": clean_reason,
+    }
+
+
 def dashboard(ctx: scope.Scope, db, out_md: str | None = None, out_html: str | None = None) -> dict:
     """Generate a clean Markdown (and optional standalone HTML) overview of the project's Billy team."""
     all_cards = roles.cards(ctx)
@@ -504,5 +525,6 @@ COMMANDS = {
     "workflow.route": route,
     "workflow.brief": brief,
     "workflow.finish": finish,
+    "workflow.abort": abort,
     "workflow.dashboard": dashboard,
 }

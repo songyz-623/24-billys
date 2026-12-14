@@ -171,6 +171,9 @@ def _format_human(op: str, result: dict) -> str:
         return "\n".join(lines)
     if op == "workflow.brief":
         return result["brief_markdown"].rstrip()
+    if op == "workflow.abort":
+        reason_txt = f"（原因：{result['reason']}）" if result.get("reason") else ""
+        return f"已撤灯：**{result['role_name']}** (`{result['role_id']}`){reason_txt}"
     if op == "workflow.dashboard":
         extra = []
         if result.get("markdown_path"):
@@ -235,6 +238,7 @@ def _build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--lang", default=None, help="语言偏好 (auto|en|zh-CN|zh-TW|ja|ko|es|tr|ru|vi)")
     sp.add_argument("--budget", type=int, default=None)
     sp.add_argument("--max-roles", type=int, default=None)
+    sp.add_argument("--spotlight-timeout", type=int, default=None, help="聚光灯超时自动撤灯分钟数（默认 30，0 关闭）")
 
     sub.add_parser("migrate-v1", help="将旧版 v1 数据无损迁移到当前项目统一库")
 
@@ -269,6 +273,10 @@ def _build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--complete-handoff", type=int, default=None, help="标记已完成的入站交接单 ID")
     sp.add_argument("--sid", default="", help="宿主 Agent 对话 ID（溯源指针）")
     sp.add_argument("--turn", default="", help="宿主轮次 ID（可选）")
+
+    sp = sub.add_parser("abort", help="撤灯/取消未完成的并行在岗任务（异常断流兜底）")
+    sp.add_argument("role", help="角色名或角色 ID")
+    sp.add_argument("--reason", "-r", default="", help="撤灯原因（可选）")
 
     # dashboard
     sp = sub.add_parser("dashboard", help="生成项目比利团队可视化看板（Markdown / HTML）")
@@ -496,6 +504,8 @@ def _dispatch_cli(args: argparse.Namespace) -> tuple[str, dict]:
             data["brief_budget_tokens"] = args.budget
         if args.max_roles is not None:
             data["max_active_roles"] = args.max_roles
+        if args.spotlight_timeout is not None:
+            data["spotlight_timeout_minutes"] = args.spotlight_timeout
         return "scope.config", data
     if cmd == "migrate-v1":
         return "scope.migrate_v1", {}
@@ -521,6 +531,8 @@ def _dispatch_cli(args: argparse.Namespace) -> tuple[str, dict]:
             "remember_shared": args.remember_shared, "abilities_learned": args.learn,
             "complete_handoff_id": args.complete_handoff, "sid": args.sid, "turn": args.turn,
         }
+    if cmd == "abort":
+        return "workflow.abort", {"role": args.role, "reason": args.reason}
     if cmd == "dashboard":
         return "workflow.dashboard", {"out_md": args.out_md, "out_html": args.out_html}
     if cmd == "persona":

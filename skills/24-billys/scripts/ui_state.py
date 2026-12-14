@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import handoffs
@@ -94,6 +95,19 @@ def _approx_tokens(text: str) -> int:
     cjk = sum(1 for ch in text if "\u4e00" <= ch <= "\u9fff")
     other = len(text) - cjk
     return max(1, int(cjk / 1.5 + other / 3.8))
+
+
+def _parse_iso(ts: str | None) -> datetime | None:
+    if not ts:
+        return None
+    try:
+        cleaned = ts.strip()
+        if cleaned.endswith("Z"):
+            cleaned = cleaned[:-1] + "+00:00"
+        dt = datetime.fromisoformat(cleaned)
+        return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
 
 
 def _accent_for(role_id: str, idx: int) -> str:
@@ -288,28 +302,113 @@ def collect_state(
         ho_out[h["from_role"]] = ho_out.get(h["from_role"], 0) + 1
         ho_in[h["to_role"]] = ho_in.get(h["to_role"], 0) + 1
 
-    # Determine who is currently standing in The Spot
+    # Determine ALL currently on-duty personas in parallel from brief / finish / abort events
+    default_budget = int(cfg.get("brief_budget_tokens", 2500))
+    timeout_minutes = int(cfg.get("spotlight_timeout_minutes", 30))
+    now_utc = datetime.now(timezone.utc)
+
+    duty_rows = db.execute(
+        "SELECT id, kind, role_id, payload, created_at FROM ("
+        "  SELECT id, kind, role_id, payload, created_at FROM events "
+        "  WHERE project=? AND kind IN ('brief', 'finish', 'abort') "
+        "  ORDER BY id DESC LIMIT 120"
+        ") ORDER BY id ASC",
+        (ctx.project,),
+    ).fetchall()
+
+    on_duty_map: dict[str, dict] = {}
+    last_finished_brief: dict | None = None
+    last_brief_by_role: dict[str, dict] = {}
+    for row in duty_rows:
+        rid = row["role_id"] or ""
+        if rid not in card_by_id:
+            continue
+        try:
+            payload = json.loads(row["payload"] or "{}")
+        except ValueError:
+            payload = {}
+        kind = row["kind"]
+        if kind == "brief":
+            entry = {
+                "role_id": rid,
+                "role_name": card_by_id[rid]["name"],
+                "status": "in_spot",
+                "task": payload.get("task") or "Working in The Spot",
+                "estimated_tokens": int(payload.get("estimated_tokens") or 0),
+                "budget_tokens": int(payload.get("budget_tokens") or default_budget),
+                "started_at": row["created_at"],
+                "event_id": row["id"],
+            }
+            on_duty_map[rid] = entry
+            last_brief_by_role[rid] = entry
+        elif kind == "finish":
+            prev = on_duty_map.pop(rid, None) or last_brief_by_role.get(rid)
+            if prev:
+                last_finished_brief = dict(prev, status="completed")
+            else:
+                last_finished_brief = {
+                    "role_id": rid,
+                    "role_name": card_by_id[rid]["name"],
+                    "status": "completed",
+                    "task": payload.get("task") or "Completed task",
+                    "estimated_tokens": 0,
+                    "budget_tokens": default_budget,
+                    "started_at": row["created_at"],
+                    "event_id": row["id"],
+                }
+        elif kind == "abort":
+            on_duty_map.pop(rid, None)
+
+    spotlights: list[dict] = []
+    timed_out_count = 0
+    for entry in sorted(on_duty_map.values(), key=lambda x: x["event_id"]):
+        if timeout_minutes > 0:
+            started_dt = _parse_iso(entry.get("started_at"))
+            if started_dt is not None and (now_utc - started_dt) > timedelta(minutes=timeout_minutes):
+                timed_out_count += 1
+                continue
+        if entry["estimated_tokens"] <= 0:
+            card_ref = card_by_id.get(entry["role_id"], {})
+            entry["estimated_tokens"] = min(
+                entry["budget_tokens"],
+                max(180, _approx_tokens(card_ref.get("background", "") + card_ref.get("personality", "") + entry["task"])),
+            )
+        spotlights.append({
+            "role_id": entry["role_id"],
+            "role_name": entry["role_name"],
+            "status": "in_spot",
+            "task": entry["task"],
+            "estimated_tokens": entry["estimated_tokens"],
+            "budget_tokens": entry["budget_tokens"],
+            "started_at": entry["started_at"],
+        })
+
+    # Backward-compatible primary spotlight summary
     spot_role_id = roles.MASTER
     spot_status = "orchestrating"
     spot_task = "Ready to route tasks & coordinate project specialists"
     spot_tokens = 0
-    spot_budget = int(cfg.get("brief_budget_tokens", 2500))
+    spot_budget = default_budget
+    spot_started_at = None
 
-    latest_brief = next((e for e in events_list if e["kind"] == "brief" and e["role_id"] in card_by_id), None)
-    if latest_brief:
-        rid = latest_brief["role_id"]
-        newer_finish = next(
-            (e for e in events_list if e["id"] > latest_brief["id"] and e["kind"] == "finish" and e["role_id"] == rid),
-            None,
-        )
-        spot_role_id = rid
-        spot_task = latest_brief["payload"].get("task") or spot_task
-        spot_tokens = int(latest_brief["payload"].get("estimated_tokens") or 0)
-        spot_budget = int(latest_brief["payload"].get("budget_tokens") or spot_budget)
-        spot_status = "completed" if newer_finish else "in_spot"
+    if spotlights:
+        primary = spotlights[-1]
+        spot_role_id = primary["role_id"]
+        spot_status = "in_spot"
+        spot_task = primary["task"]
+        spot_tokens = primary["estimated_tokens"]
+        spot_budget = primary["budget_tokens"]
+        spot_started_at = primary["started_at"]
+    elif last_finished_brief is not None:
+        spot_role_id = last_finished_brief["role_id"]
+        spot_status = "completed"
+        spot_task = last_finished_brief["task"]
+        spot_tokens = last_finished_brief["estimated_tokens"]
+        spot_budget = last_finished_brief["budget_tokens"]
+        spot_started_at = last_finished_brief["started_at"]
     elif events_list:
         top = events_list[0]
-        if top["role_id"] in card_by_id:
+        if top["kind"] != "abort" and top["role_id"] in card_by_id:
             spot_role_id = top["role_id"]
             spot_task = top["payload"].get("task") or spot_task
 
@@ -367,7 +466,7 @@ def collect_state(
     pending_handoffs = sum(1 for h in all_handoffs if h["status"] == "pending")
 
     return {
-        "version": "2.2.0",
+        "version": "2.4.0",
         "demo": demo,
         "lang": default_lang,
         "supported_langs": [{"code": k, "label": i18n.LANG_LABELS[k]} for k in i18n.SUPPORTED_LANGS],
@@ -381,6 +480,7 @@ def collect_state(
             "split_mode": cfg["split_mode"],
             "style": cfg["style"],
             "brief_budget_tokens": spot_budget,
+            "spotlight_timeout_minutes": timeout_minutes,
         },
         "spotlight": {
             "role_id": spot_role_id,
@@ -389,10 +489,14 @@ def collect_state(
             "task": spot_task,
             "estimated_tokens": spot_tokens,
             "budget_tokens": spot_budget,
+            "started_at": spot_started_at,
         },
+        "spotlights": spotlights,
         "metrics": {
             "active_roles": active_count,
             "dormant_roles": dormant_count,
+            "on_duty_roles": len(spotlights),
+            "timed_out_spotlights": timed_out_count,
             "total_memories": len(memories_list),
             "private_memories": sum(1 for m in memories_list if m["visibility"] == "private"),
             "shared_memories": sum(1 for m in memories_list if m["visibility"] == "shared"),
@@ -435,8 +539,9 @@ def create_demo_workspace() -> tuple[tempfile.TemporaryDirectory, scope.Scope, l
     proj = Path(tmp.name) / "pulse-calendar"
     proj.mkdir(parents=True, exist_ok=True)
 
-    ctx = scope.enable(mode="project", root=str(proj), split_mode="ask", style="balanced", lang="en")
+    ctx = scope.Scope(proj / ".billy", str(proj), False, "cli")
     scope.materialize(ctx)
+    scope.save_config(ctx, {"split_mode": "ask", "style": "balanced", "lang": "en"})
     roles.master(ctx)
 
     with store.database(ctx.directory) as db:
@@ -492,8 +597,9 @@ def create_demo_workspace() -> tuple[tempfile.TemporaryDirectory, scope.Scope, l
         )
         roles.state(ctx, growth["id"], "dormant")
 
-        # 1. Designer takes The Spot -> finishes & emits Handoff #1 to Engineer
+        # 1. Designer & Architect enter The Spot in parallel -> finish & hand off to Engineer
         workflow.brief(ctx, db, designer["id"], "Design week-view grid & reminder sheet tokens")
+        workflow.brief(ctx, db, architect["id"], "Design RFC-5545 recurrence schema & timezone invariants")
         res_des = workflow.finish(
             ctx, db,
             role=designer["id"],
@@ -558,6 +664,14 @@ def create_demo_workspace() -> tuple[tempfile.TemporaryDirectory, scope.Scope, l
             category="pattern",
             importance=4,
             source_sid="sess_arc_02",
+        )
+        workflow.finish(
+            ctx, db,
+            role=architect["id"],
+            task="Design RFC-5545 recurrence schema & timezone invariants",
+            outcome="Locked IANA tzid + local wall-clock RRULE storage contract for Engineer & QA.",
+            sid="sess_arc_02",
+            turn="t_arc_01",
         )
 
         # 2. Engineer takes The Spot -> picks up Handoff #1 -> emits Handoff #2 to QA
@@ -641,45 +755,80 @@ def create_demo_workspace() -> tuple[tempfile.TemporaryDirectory, scope.Scope, l
                 "status": "in_spot",
                 "task": "Design week-view grid & reminder sheet tokens",
                 "tokens": 890,
+                "spotlights": [
+                    {
+                        "role_id": designer["id"],
+                        "status": "in_spot",
+                        "task": "Design week-view grid & reminder sheet tokens",
+                        "estimated_tokens": 890,
+                        "budget_tokens": 2500,
+                    },
+                ],
                 "active_handoff_id": None,
                 "caption": "Billy splits Designer into The Spot — clean 890-token brief, focused solely on UI tokens & visual flow.",
                 "caption_zh": "比利将「Designer」送入聚光灯 — 仅 890 token 干净简报，专注视觉与交互，不被后端细节干扰。",
             },
             {
                 "id": "step_2",
-                "label": "2. Handoff #1",
-                "label_zh": "2. 交接单 #1",
+                "label": "2. Parallel ×2",
+                "label_zh": "2. 双灯并行",
+                "role_id": designer["id"],
+                "status": "in_spot",
+                "task": "Designer (UI tokens) & Architect (RRULE schema) working in parallel",
+                "tokens": 890,
+                "spotlights": [
+                    {
+                        "role_id": designer["id"],
+                        "status": "in_spot",
+                        "task": "Design week-view grid & reminder sheet tokens",
+                        "estimated_tokens": 890,
+                        "budget_tokens": 2500,
+                    },
+                    {
+                        "role_id": architect["id"],
+                        "status": "in_spot",
+                        "task": "Design RFC-5545 recurrence schema & timezone invariants",
+                        "estimated_tokens": 960,
+                        "budget_tokens": 2500,
+                    },
+                ],
+                "active_handoff_id": None,
+                "caption": "Designer & Architect light up 2 parallel spotlights — isolated contexts & independent token budgets, zero cross-pollution.",
+                "caption_zh": "设计师与架构师同时点亮两盏并行聚光灯 — 独立上下文、独立 token 预算，双线推进互不污染。",
+            },
+            {
+                "id": "step_3",
+                "label": "3. Handoff #1",
+                "label_zh": "3. 交接单 #1",
                 "role_id": designer["id"],
                 "status": "completed",
                 "task": "Shipped tokens.css → emitting Handoff #1 to Engineer",
                 "tokens": 890,
+                "spotlights": [],
                 "active_handoff_id": h1_id,
                 "caption": "Designer finishes & fires structured Handoff #1 to Engineer. Aesthetic prefs stay in Designer's exclusive memory.",
                 "caption_zh": "设计师退场并向工程师发出结构化交接单 #1；个人审美偏好留在独家记忆，设计规范全队共享。",
             },
             {
-                "id": "step_3",
-                "label": "3. Engineer",
-                "label_zh": "3. 工程师接棒",
+                "id": "step_4",
+                "label": "4. Engineer",
+                "label_zh": "4. 工程师接棒",
                 "role_id": engineer["id"],
                 "status": "in_spot",
                 "task": "Implement WeekGrid + recurring reminder SQLite API",
                 "tokens": 1140,
-                "active_handoff_id": h1_id,
-                "caption": "Engineer steps into The Spot (1,140 tok brief), inheriting Handoff #1 + Architect's peer-shared RRULE decision.",
-                "caption_zh": "工程师走入聚光灯（1,140 tok 独立简报），接管交接单 #1 与架构师定向共享的 RRULE 决策。",
-            },
-            {
-                "id": "step_4",
-                "label": "4. Handoff #2",
-                "label_zh": "4. 交接单 #2",
-                "role_id": engineer["id"],
-                "status": "completed",
-                "task": "28 tests passing → emitting Handoff #2 to QA with DST risk flag",
-                "tokens": 1140,
+                "spotlights": [
+                    {
+                        "role_id": engineer["id"],
+                        "status": "in_spot",
+                        "task": "Implement WeekGrid + recurring reminder SQLite API",
+                        "estimated_tokens": 1140,
+                        "budget_tokens": 2500,
+                    },
+                ],
                 "active_handoff_id": h2_id,
-                "caption": "Engineer ships API + 28 passing tests and flags the DST spring-forward risk inside Handoff #2 for QA.",
-                "caption_zh": "工程师交付代码与 28 项测试，在交接单 #2 中明确标出夏令时边界风险交棒给 QA。",
+                "caption": "Engineer steps into The Spot (1,140 tok brief), inheriting Handoff #1 + Architect's RRULE decision, then emits Handoff #2 to QA.",
+                "caption_zh": "工程师接棒进入聚光灯（1,140 tok 独立简报），承接交接单 #1 与架构师 RRULE 决策，完成后向 QA 发出交接单 #2。",
             },
             {
                 "id": "step_5",
@@ -689,6 +838,15 @@ def create_demo_workspace() -> tuple[tempfile.TemporaryDirectory, scope.Scope, l
                 "status": "in_spot",
                 "task": "Verify DST spring-forward & cross-midnight reminder edge cases",
                 "tokens": 1020,
+                "spotlights": [
+                    {
+                        "role_id": qa["id"],
+                        "status": "in_spot",
+                        "task": "Verify DST spring-forward & cross-midnight reminder edge cases",
+                        "estimated_tokens": 1020,
+                        "budget_tokens": 2500,
+                    },
+                ],
                 "active_handoff_id": h2_id,
                 "caption": "QA steps into The Spot (1,020 tok isolated brief), catches a P0 DST bug, and writes a P5 team pitfall to .billy/billy.db.",
                 "caption_zh": "QA 站上聚光灯（1,020 tok 隔离上下文），揪出 P0 夏令时 Bug 并写入全队共享避坑记忆。",

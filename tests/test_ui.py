@@ -115,6 +115,13 @@ class SpotlightUITests(BillyCase):
             html_doc = ui_server.render_html(state, live=False)
             self.assertIn("pulse-calendar", html_doc)
             self.assertIn("hero-bob", html_doc)
+            self.assertIn("SLOT_CONFIGS", html_doc)
+            # Step 2 showcases dual parallel spotlights (Designer + Architect)
+            step2 = state["replay_steps"][1]
+            self.assertEqual(len(step2["spotlights"]), 2)
+            # All 9 languages include the parallel on_duty label
+            for lang_code in i18n.SUPPORTED_LANGS:
+                self.assertIn("on_duty", i18n.UI_STRINGS[lang_code])
         finally:
             tmp.cleanup()
 
@@ -160,3 +167,62 @@ class SpotlightUITests(BillyCase):
         self.assertEqual(by_name["顾问"]["avatar_spec"]["prop"], "shield")
         # Sibling roles (前端 vs 后端) MUST NOT produce identical sprites!
         self.assertNotEqual(by_name["前端"]["avatar_spec"], by_name["后端"]["avatar_spec"])
+
+    def test_parallel_spotlights_abort_and_timeout(self):
+        from datetime import datetime, timedelta, timezone
+
+        self.enable()
+        des = self.call("role.ensure", occupation="设计师", scope_do="UI tokens")["id"]
+        arc = self.call("role.ensure", occupation="架构师", scope_do="Schema design")["id"]
+        eng = self.call("role.ensure", occupation="工程师", scope_do="API impl")["id"]
+        qa = self.call("role.ensure", occupation="测试", scope_do="DST tests")["id"]
+
+        # 4 personas enter The Spot in parallel
+        self.call("workflow.brief", role=des, task="Design tokens")
+        self.call("workflow.brief", role=arc, task="Design RRULE schema")
+        self.call("workflow.brief", role=eng, task="Build WeekGrid API")
+        self.call("workflow.brief", role=qa, task="Fuzz DST boundaries")
+
+        ctx = scope.resolve(cwd=self.cwd)
+        with store.database(ctx.directory) as db:
+            st4 = ui_state.collect_state(ctx, db)
+        self.assertEqual([s["role_id"] for s in st4["spotlights"]], [des, arc, eng, qa])
+        self.assertEqual(st4["metrics"]["on_duty_roles"], 4)
+        for item in st4["spotlights"]:
+            self.assertGreater(item["estimated_tokens"], 0)
+            self.assertGreater(item["budget_tokens"], 0)
+            self.assertTrue(item["started_at"])
+
+        # Abort QA -> QA exits spotlights while other 3 remain lit
+        ab = self.call("workflow.abort", role=qa, reason="Subagent stream dropped")
+        self.assertTrue(ab["aborted"])
+        self.assertEqual(ab["role_id"], qa)
+        self.assertEqual(ab["reason"], "Subagent stream dropped")
+
+        with store.database(ctx.directory) as db:
+            st3 = ui_state.collect_state(ctx, db)
+        self.assertEqual([s["role_id"] for s in st3["spotlights"]], [des, arc, eng])
+
+        # Finish Designer -> Architect & Engineer remain lit in parallel
+        self.call("workflow.finish", role=des, task="Design tokens", outcome="Done")
+        with store.database(ctx.directory) as db:
+            st2 = ui_state.collect_state(ctx, db)
+        self.assertEqual([s["role_id"] for s in st2["spotlights"]], [arc, eng])
+
+        # Backdate Architect's brief by 45 minutes -> view-layer 30m timeout dims Architect without mutating DB
+        stale_ts = (datetime.now(timezone.utc) - timedelta(minutes=45)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        with store.database(ctx.directory) as db:
+            db.execute(
+                "UPDATE events SET created_at=? WHERE project=? AND kind='brief' AND role_id=?",
+                (stale_ts, ctx.project, arc),
+            )
+            st_timeout = ui_state.collect_state(ctx, db)
+        self.assertEqual([s["role_id"] for s in st_timeout["spotlights"]], [eng])
+        self.assertEqual(st_timeout["metrics"]["timed_out_spotlights"], 1)
+
+        # Disabling timeout (0) restores Architect in view, confirming read-only non-destructive filtering
+        self.call("scope.config", spotlight_timeout_minutes=0)
+        with store.database(ctx.directory) as db:
+            st_no_timeout = ui_state.collect_state(ctx, db)
+        self.assertEqual([s["role_id"] for s in st_no_timeout["spotlights"]], [arc, eng])
+        self.assertEqual(st_no_timeout["metrics"]["timed_out_spotlights"], 0)

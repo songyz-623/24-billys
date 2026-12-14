@@ -15,10 +15,11 @@ CLI 支持两种调用方式，底层完全等价：
 | `billy init [--split-mode ask\|auto] [--style pragmatic\|balanced\|immersive] [--lang auto\|en\|zh-CN\|...]` | `scope.enable` | 初始化项目 `.billy/`（支持设置 9 国语言偏好，自动无损迁移旧版 v1 数据） |
 | `billy scan [--apply] [--only 角色1,角色2] [--max 4]` | `project.scan` | **项目扫描**：零 Token 扫描技术栈与目录，输出建队提案；加 `--apply` 一键创建角色并写入共享技术栈记忆（幂等可重跑） |
 | `billy status` | `status` | 查看项目角色数、有效记忆、待办交接、草稿技能与检索模式 |
-| `billy config [--split-mode ...] [--style ...] [--lang ...] [--budget 2500]` | `scope.config` | 查看或更新 `.billy/config.json` |
+| `billy config [--split-mode ...] [--style ...] [--lang ...] [--budget 2500] [--spotlight-timeout 30]` | `scope.config` | 查看或更新 `.billy/config.json` |
 | `billy route --task "<任务>"` | `workflow.route` | 零成本本地路由：评估已有角色匹配度与分裂建议 |
 | `billy brief <角色> --task "<任务>" [--handoff ID] [--budget 2500]` | `workflow.brief` | 按 Token 预算拼装干净的 Subagent 聚光灯开工简报 |
 | `billy finish <角色> --task "..." --outcome "..." [--to <角色>] [--deliverable ...] [--risk ...] [--next-action ...] [--remember ...] [--remember-shared ...] [--complete-handoff ID] [--sid ...] [--turn ...]` | `workflow.finish` | 退场一键收尾：关旧交接、发新交接、写总结记忆、记真实对话 ID |
+| `billy abort <角色> [--reason "..."]` | `workflow.abort` | 撤灯/取消未完成的并行在岗任务（用于 Subagent 异常断流或手动中止） |
 | `billy ui [--port 4242] [--demo] [--no-open]` | —（本地实时服务） | 启动零依赖「聚光灯（The Spot）」实时可视化看板（`--demo` 启动跨宿主交互演练沙箱） |
 | `billy dashboard [--out-md ...] [--out-html ...]` | `workflow.dashboard` | 输出项目角色团队与交接链路看板（Markdown / 可离线交互的聚光灯 HTML 快照） |
 | `billy migrate-v1` | `scope.migrate_v1` | 手动触发将旧版 `.billy/skills/24-billys` 或 `.billy/hosts/*` 迁入统一 v2 库 |

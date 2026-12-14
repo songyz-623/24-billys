@@ -34,6 +34,7 @@ DEFAULT_CONFIG = {
     "brief_budget_tokens": 2500,   # soft token budget for Subagent briefing assembly
     "max_active_roles": 0,         # 0 = unlimited active personas
     "consolidate_threshold": 50,
+    "spotlight_timeout_minutes": 30,  # auto-dim stale on-duty spotlight in UI after N minutes (0 = off)
 }
 
 
@@ -262,6 +263,11 @@ def save_config(ctx: Scope, updates: dict) -> dict:
         if val < 5 or val > 1000:
             raise Error("invalid_consolidate_threshold")
         updates = dict(updates, consolidate_threshold=val)
+    if "spotlight_timeout_minutes" in updates:
+        val = int(updates["spotlight_timeout_minutes"])
+        if val < 0 or val > 1440:
+            raise Error("invalid_spotlight_timeout")
+        updates = dict(updates, spotlight_timeout_minutes=val)
     cfg.update(updates)
     cfg["version"] = 2
     atomic(ctx.config_path, json.dumps(cfg, ensure_ascii=False, indent=2) + "\n")
