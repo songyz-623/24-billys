@@ -82,7 +82,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
     "en": {
         "team_pill": "Unified .billy/ Team",
         "kpi_roles": "Active Personas",
-        "kpi_budget": "Brief Budget",
+        "kpi_budget": "Brief Size",
         "kpi_exclusive": "Exclusive Memory",
         "kpi_mem": "Memory / Handoff",
         "stage_tag": "THE SPOT",
@@ -126,7 +126,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
     "zh-CN": {
         "team_pill": "项目统一 .billy/ 团队",
         "kpi_roles": "活跃人格",
-        "kpi_budget": "简报预算",
+        "kpi_budget": "开工简报",
         "kpi_exclusive": "人格独家记忆",
         "kpi_mem": "记忆 · 交接",
         "stage_tag": "聚光灯舞台",
@@ -170,7 +170,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
     "zh-TW": {
         "team_pill": "專案統一 .billy/ 團隊",
         "kpi_roles": "活躍人格",
-        "kpi_budget": "簡報預算",
+        "kpi_budget": "開工簡報",
         "kpi_exclusive": "人格獨家記憶",
         "kpi_mem": "記憶 · 交接",
         "stage_tag": "聚光燈舞台",
@@ -214,7 +214,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
     "ja": {
         "team_pill": "統一 .billy/ チーム",
         "kpi_roles": "アクティブ人格",
-        "kpi_budget": "ブリーフ予算",
+        "kpi_budget": "ブリーフ量",
         "kpi_exclusive": "人格固有メモリ",
         "kpi_mem": "メモリと引き継ぎ",
         "stage_tag": "ザ・スポット",
@@ -259,7 +259,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
     "ko": {
         "team_pill": "통합 .billy/ 팀",
         "kpi_roles": "활성 페르소나",
-        "kpi_budget": "브리프 예산",
+        "kpi_budget": "브리프 크기",
         "kpi_exclusive": "페르소나 전용 기억",
         "kpi_mem": "기억 및 핸드오프",
         "stage_tag": "THE SPOT",
@@ -304,7 +304,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
     "es": {
         "team_pill": "Equipo .billy/ Unificado",
         "kpi_roles": "Personas Activas",
-        "kpi_budget": "Presupuesto Brief",
+        "kpi_budget": "Tamaño Brief",
         "kpi_exclusive": "Memoria Exclusiva",
         "kpi_mem": "Memorias y Handoffs",
         "stage_tag": "THE SPOT",
@@ -349,7 +349,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
     "tr": {
         "team_pill": "Birleşik .billy/ Ekibi",
         "kpi_roles": "Aktif Personalar",
-        "kpi_budget": "Özet Bütçesi",
+        "kpi_budget": "Özet Boyutu",
         "kpi_exclusive": "Özel Persona Belleği",
         "kpi_mem": "Bellek ve Devirler",
         "stage_tag": "THE SPOT",
@@ -394,7 +394,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
     "ru": {
         "team_pill": "Единая команда .billy/",
         "kpi_roles": "Активные персоны",
-        "kpi_budget": "Бюджет брифа",
+        "kpi_budget": "Объём брифа",
         "kpi_exclusive": "Личная память ролей",
         "kpi_mem": "Память и передачи",
         "stage_tag": "THE SPOT",
@@ -439,7 +439,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
     "vi": {
         "team_pill": "Đội .billy/ Thống Nhất",
         "kpi_roles": "Nhân Cách Hoạt Động",
-        "kpi_budget": "Ngân Sách Brief",
+        "kpi_budget": "Dung Lượng Brief",
         "kpi_exclusive": "Ký Ức Riêng Từng Vai",
         "kpi_mem": "Ký Ức & Bàn Giao",
         "stage_tag": "THE SPOT",

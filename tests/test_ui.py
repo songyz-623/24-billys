@@ -226,3 +226,108 @@ class SpotlightUITests(BillyCase):
             st_no_timeout = ui_state.collect_state(ctx, db)
         self.assertEqual([s["role_id"] for s in st_no_timeout["spotlights"]], [arc, eng])
         self.assertEqual(st_no_timeout["metrics"]["timed_out_spotlights"], 0)
+
+    def test_hub_multi_project_single_port_disambiguation_and_shutdown(self):
+        import subprocess
+        import tempfile
+
+        self.assertEqual(ui_server.DEFAULT_PORT, 9871)
+
+        with tempfile.TemporaryDirectory(prefix="billy-hub-") as td:
+            p1 = Path(td) / "work" / "my-app"
+            p2 = Path(td) / "personal" / "my-app"
+            p3 = Path(td) / "other" / "alpha-app"
+            for p in (p1, p2, p3):
+                p.mkdir(parents=True, exist_ok=True)
+                subprocess.run(
+                    [sys.executable, str(ROOT / "billy"), "init"],
+                    cwd=str(p), env=self.env, check=True, capture_output=True,
+                )
+            subprocess.run(
+                [sys.executable, str(ROOT / "billy"), "persona", "create", "设计师", "--do", "UI"],
+                cwd=str(p1), env=self.env, check=True, capture_output=True,
+            )
+            subprocess.run(
+                [sys.executable, str(ROOT / "billy"), "persona", "create", "法务", "--do", "合同"],
+                cwd=str(p2), env=self.env, check=True, capture_output=True,
+            )
+
+            ctx1 = scope.Scope(p1 / ".billy", str(p1), False, "cli")
+            server, base_url, proj1_url = ui_server.build_hub_server(ctx1, bind_host="127.0.0.1", port=0, strict_port=True)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                self.assertTrue(proj1_url.endswith("/my-app"))
+                # Register duplicate-basename project p2 and distinct p3 on the SAME port
+                reg2 = ui_server._post_json(base_url + "/api/register", {"project": str(p2)})
+                reg3 = ui_server._post_json(base_url + "/api/register", {"project": str(p3)})
+                self.assertEqual(reg2["slug"], "my-app-2")
+                self.assertEqual(reg3["slug"], "alpha-app")
+
+                # Verify isolated HTML & state per project slug on the same port
+                with urllib.request.urlopen(base_url + "/my-app") as resp:
+                    html1 = resp.read().decode("utf8")
+                    self.assertIn('const API_BASE = "/my-app";', html1)
+                with urllib.request.urlopen(base_url + "/my-app/api/state") as resp:
+                    st1 = json.loads(resp.read().decode("utf8"))
+                    self.assertIn("设计师", [r["name"] for r in st1["roles"]])
+                    self.assertNotIn("法务", [r["name"] for r in st1["roles"]])
+                with urllib.request.urlopen(base_url + "/my-app-2/api/state") as resp:
+                    st2 = json.loads(resp.read().decode("utf8"))
+                    self.assertIn("法务", [r["name"] for r in st2["roles"]])
+                    self.assertNotIn("设计师", [r["name"] for r in st2["roles"]])
+
+                # Clean shutdown via /api/shutdown
+                shut = ui_server._post_json(base_url + "/api/shutdown", {})
+                self.assertTrue(shut["stopping"])
+                thread.join(timeout=3)
+                self.assertFalse(thread.is_alive())
+            finally:
+                server.server_close()
+
+    def test_cli_ui_daemon_start_reuse_and_stop(self):
+        import socket
+        import subprocess
+        import tempfile
+
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            free_port = s.getsockname()[1]
+
+        with tempfile.TemporaryDirectory(prefix="billy-daemon-") as td:
+            p1 = Path(td) / "proj-one"
+            p2 = Path(td) / "proj-two"
+            for p in (p1, p2):
+                p.mkdir(parents=True, exist_ok=True)
+                subprocess.run(
+                    [sys.executable, str(ROOT / "billy"), "init"],
+                    cwd=str(p), env=self.env, check=True, capture_output=True,
+                )
+            try:
+                r1 = subprocess.run(
+                    [sys.executable, str(ROOT / "billy"), "ui", "--port", str(free_port), "--no-open"],
+                    cwd=str(p1), env=self.env, text=True, capture_output=True, timeout=10,
+                )
+                self.assertEqual(r1.returncode, 0, r1.stderr)
+                self.assertIn(f"http://127.0.0.1:{free_port}/proj-one", r1.stdout)
+
+                # Second project reuses the exact same Hub port & PID
+                h1 = ui_server._probe_hub("127.0.0.1", free_port)
+                self.assertIsNotNone(h1)
+
+                r2 = subprocess.run(
+                    [sys.executable, str(ROOT / "billy"), "ui", "--port", str(free_port), "--no-open"],
+                    cwd=str(p2), env=self.env, text=True, capture_output=True, timeout=10,
+                )
+                self.assertEqual(r2.returncode, 0, r2.stderr)
+                self.assertIn(f"http://127.0.0.1:{free_port}/proj-two", r2.stdout)
+
+                h2 = ui_server._probe_hub("127.0.0.1", free_port)
+                self.assertEqual(h1["pid"], h2["pid"])
+            finally:
+                r_stop = subprocess.run(
+                    [sys.executable, str(ROOT / "billy"), "ui", "--port", str(free_port), "--stop"],
+                    cwd=str(p1), env=self.env, text=True, capture_output=True, timeout=10,
+                )
+                self.assertEqual(r_stop.returncode, 0, r_stop.stderr)
+            self.assertIsNone(ui_server._probe_hub("127.0.0.1", free_port))

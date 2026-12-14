@@ -27,7 +27,7 @@ Inspired by *The Minds of Billy Milligan*, **24 Billys** gives every project a d
 
 ## Live Spotlight Visualizer (`billy ui`)
 
-Watch your project's pixel-art specialist team step into **The Spot**, fire structured handoffs with flying 8-bit envelopes, and inspect **exclusive persona memories** via FTS5 — powered purely by Python's built-in `http.server` (**zero npm, zero React, zero CDN, 9-language UI, 46,000+ modular pixel character combinations**).
+Watch your project's pixel-art specialist team step into **The Spot** — an **expanding central spotlight** that scales smoothly from 1 hero to multi-row parallel teams so every active persona stays illuminated — fire structured handoffs with flying 8-bit envelopes, and inspect **exclusive persona memories** via FTS5. Powered purely by Python's built-in `http.server` (**zero npm, zero React, zero CDN, single-port `9871/<project>` Hub, 9-language UI, 46,000+ modular pixel character combinations**).
 
 <p align="center">
   <img src="./assets/spotlight-demo.gif" alt="24 Billys Live Spotlight Visualizer — Claude Code, Codex, and Antigravity collaborating via .billy/" width="100%" />
@@ -37,8 +37,11 @@ Watch your project's pixel-art specialist team step into **The Spot**, fire stru
 # Try an isolated interactive multi-host demo right now (never touches your repo):
 ./billy ui --demo
 
-# Watch your real project's .billy/ team live (1.5s sync, read-only localhost):
+# Launch single-port multi-project Hub (http://127.0.0.1:9871/<project>, 1.5s live sync):
 billy ui
+
+# Stop the background Hub cleanly when done:
+billy ui --stop
 ```
 
 ---
@@ -163,11 +166,12 @@ All commands work via **`billy <command>`**, **`python3 skills/24-billys/scripts
 | `billy init [--mode project\|global] [--split-mode ask\|auto] [--style pragmatic\|balanced\|immersive] [--lang auto\|en\|zh-CN\|...] [--no-migrate]` | Initialize `.billy/` in the current project with optional language preference (auto-migrates v1 data) |
 | `billy scan [--apply] [--only Role1,Role2] [--max 4]` | **Project Scan**: zero-LLM-cost static analysis proposing a tailored specialist team & shared stack memory (`--apply` creates idempotently) |
 | `billy status` | Show project summary, role counts, active memories, pending handoffs, skill drafts, and FTS mode |
-| `billy config [--split-mode ask\|auto] [--style ...] [--lang ...] [--budget 2500] [--max-roles 0]` | Inspect or update `.billy/config.json` (`--max-roles 0` = unlimited) |
+| `billy config [--split-mode ask\|auto] [--style ...] [--lang ...] [--budget 2500] [--max-roles 0] [--spotlight-timeout 30]` | Inspect or update `.billy/config.json` (`--max-roles 0` = unlimited, `--spotlight-timeout 30` = auto-dim stale spotlights after N mins) |
 | `billy route --task "<task>"` | Zero-LLM-cost local routing: scores existing roles, checks pending handoffs, and suggests summoning or splitting |
 | `billy brief <role> --task "<task>" [--handoff <id>] [--budget 2500]` | Assemble a clean, token-budgeted 6-part Subagent Briefing Packet with strict private-memory isolation |
 | `billy finish <role> --task "<task>" --outcome "<summary>" [--to <next_role>] [--deliverable "..."] [--decision "..."] [--risk "..."] [--next-action "..."] [--remember "..."] [--remember-shared "..."] [--learn "..."] [--complete-handoff <id>] [--sid "<conv_id>"] [--turn "<turn_id>"]` | Atomic exit: closes incoming handoff, emits next handoff, persists distilled private/shared memories, learns new methods, and records host session provenance |
-| `billy ui [--port 4242] [--demo] [--no-open]` | Launch the zero-dependency local Spotlight Live Visualizer (`--demo` starts an isolated multi-host walkthrough) |
+| `billy abort <role> [--reason "..."]` | Cleanly cancel/dismiss an interrupted or aborted parallel spotlight task without polluting memories or handoffs |
+| `billy ui [--port 9871] [--demo] [--no-open] [--stop]` | Launch the single-port multi-project Spotlight Live UI (`http://127.0.0.1:9871/<project>`, `--stop` to shut down background hub, `--demo` for isolated walkthrough) |
 | `billy dashboard [--out-md <path>] [--out-html <path>]` | Export team overview to terminal, Markdown, or offline interactive Spotlight HTML snapshot |
 | `billy migrate-v1` | Manually trigger non-destructive migration from legacy v1 `.billy/` directories |
 

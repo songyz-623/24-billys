@@ -2,17 +2,26 @@
 from __future__ import annotations
 
 import json
+import os
 import socket
+import subprocess
+import sys
 import threading
+import time
+import urllib.error
 import urllib.parse
+import urllib.request
 import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Callable
 
 import scope
 import store
 import ui_state
+
+DEFAULT_PORT = 9871
 
 HTML_TEMPLATE = r"""<!doctype html>
 <html lang="en">
@@ -312,9 +321,8 @@ svg#arena{width:100%;height:100%;max-height:480px;display:block;user-select:none
     <div class="kpi-row"><span id="k-roles" class="kpi-val gold">0</span><span id="k-roles-sub" class="kpi-sub"></span></div>
   </div>
   <div class="kpi">
-    <div class="kpi-label" data-i18n="kpi_budget">Brief Budget</div>
-    <div class="kpi-row"><span id="k-budget" class="kpi-val cyan">0</span><span id="k-budget-sub" class="kpi-sub"></span></div>
-    <div class="px-bar"><div id="k-budget-bar" class="px-bar-fill" style="width:0%"></div></div>
+    <div class="kpi-label" data-i18n="kpi_budget">Brief Size</div>
+    <div class="kpi-row"><span id="k-budget" class="kpi-val cyan">0 tok</span></div>
   </div>
   <div class="kpi">
     <div class="kpi-label" data-i18n="kpi_exclusive">Exclusive Memory</div>
@@ -355,6 +363,7 @@ svg#arena{width:100%;height:100%;max-height:480px;display:block;user-select:none
 
 <script>
 const IS_LIVE = __IS_LIVE__;
+const API_BASE = __API_BASE__;
 let STATE = __INITIAL_STATE__;
 let LANG = STATE.lang || "en";
 let ACTIVE_TAB = "persona";
@@ -717,10 +726,7 @@ function renderTopAndKpis(){
   document.getElementById("k-roles").textContent = String(m.active_roles);
   document.getElementById("k-roles-sub").textContent = m.dormant_roles ? `${m.dormant_roles} zZ` : "";
 
-  const pct = Math.min(100, Math.round((sp.estimated_tokens / Math.max(sp.budget_tokens, 1)) * 100));
-  document.getElementById("k-budget").textContent = `${sp.estimated_tokens.toLocaleString()}`;
-  document.getElementById("k-budget-sub").textContent = `/ ${sp.budget_tokens.toLocaleString()} tok`;
-  document.getElementById("k-budget-bar").style.width = `${pct}%`;
+  document.getElementById("k-budget").textContent = `${sp.estimated_tokens.toLocaleString()} tok`;
 
   const isolated = exclusiveIsolatedCount(SELECTED_ROLE);
   document.getElementById("k-excl").innerHTML = `${isolated} ${renderPixelIconHtml("brain", 2)}`;
@@ -1166,7 +1172,7 @@ function renderInspector(){
         MEM_QUERY = inp.value;
         if (IS_LIVE && MEM_QUERY.trim()) {
           try {
-            const res = await fetch(`/api/search?reader=${encodeURIComponent(role.id)}&q=${encodeURIComponent(MEM_QUERY.trim())}`);
+            const res = await fetch(`${API_BASE}/api/search?reader=${encodeURIComponent(role.id)}&q=${encodeURIComponent(MEM_QUERY.trim())}`);
             if (res.ok) { const d = await res.json(); REMOTE_SEARCH = d.items || []; }
           } catch (_) { REMOTE_SEARCH = null; }
         } else {
@@ -1252,7 +1258,7 @@ renderAll();
 if (IS_LIVE && !STATE.demo) {
   setInterval(async () => {
     try {
-      const res = await fetch("/api/state", { cache: "no-store" });
+      const res = await fetch(`${API_BASE}/api/state`, { cache: "no-store" });
       if (!res.ok) return;
       const fresh = await res.json();
       const prevRole = SELECTED_ROLE;
@@ -1270,14 +1276,257 @@ if (IS_LIVE && !STATE.demo) {
 """
 
 
-def render_html(state: dict, *, live: bool = False) -> str:
+def render_html(state: dict, *, live: bool = False, api_base: str = "") -> str:
     """Render a completely offline, self-contained Pixel-Noir Spotlight UI HTML page."""
     safe_json = json.dumps(state, ensure_ascii=False).replace("</", "<\\/")
     return (
         HTML_TEMPLATE
         .replace("__IS_LIVE__", "true" if live else "false")
+        .replace("__API_BASE__", json.dumps(api_base, ensure_ascii=False))
         .replace("__INITIAL_STATE__", safe_json)
     )
+
+
+def _hub_meta_path() -> Path:
+    return scope.billy_home() / "ui-hub.json"
+
+
+def _load_hub_meta() -> dict | None:
+    p = _hub_meta_path()
+    if not p.is_file():
+        return None
+    try:
+        data = json.loads(p.read_text(encoding="utf8"))
+        return data if isinstance(data, dict) else None
+    except (ValueError, OSError):
+        return None
+
+
+def _save_hub_meta(bind_host: str, port: int) -> None:
+    try:
+        scope.billy_home().mkdir(parents=True, exist_ok=True, mode=0o700)
+        scope.atomic(
+            _hub_meta_path(),
+            json.dumps({"pid": os.getpid(), "host": bind_host, "port": port}, ensure_ascii=False) + "\n",
+        )
+    except OSError:
+        pass
+
+
+def _clear_hub_meta(port: int | None = None) -> None:
+    p = _hub_meta_path()
+    try:
+        if port is not None:
+            meta = _load_hub_meta()
+            if meta and meta.get("port") != port:
+                return
+        if p.exists():
+            p.unlink()
+    except OSError:
+        pass
+
+
+def _probe_hub(bind_host: str, port: int, timeout: float = 0.5) -> dict | None:
+    url = f"http://{bind_host}:{port}/api/health"
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:
+            if resp.status == 200:
+                data = json.loads(resp.read().decode("utf8"))
+                if isinstance(data, dict) and data.get("app") == "24-billys" and data.get("mode") == "hub":
+                    return data
+    except (urllib.error.URLError, ValueError, OSError):
+        return None
+    return None
+
+
+def _post_json(url: str, payload: dict, timeout: float = 1.5) -> dict:
+    body = json.dumps(payload, ensure_ascii=False).encode("utf8")
+    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf8"))
+
+
+def _assign_slug(project_path: str, slug_to_path: dict[str, str], path_to_slug: dict[str, str]) -> str:
+    resolved = str(Path(project_path).resolve())
+    if resolved in path_to_slug:
+        return path_to_slug[resolved]
+    base = Path(resolved).name.strip() or "project"
+    base = base.replace("/", "-")
+    if base in ("api", "index.html", "favicon.ico"):
+        base = f"{base}-project"
+    slug = base
+    n = 2
+    while slug in slug_to_path and slug_to_path[slug] != resolved:
+        slug = f"{base}-{n}"
+        n += 1
+    slug_to_path[slug] = resolved
+    path_to_slug[resolved] = slug
+    return slug
+
+
+def build_hub_server(
+    initial_ctx: scope.Scope | None = None,
+    *,
+    bind_host: str = "127.0.0.1",
+    port: int = DEFAULT_PORT,
+    strict_port: bool = False,
+) -> tuple[ThreadingHTTPServer, str, str]:
+    """Create a single-port multi-project Spotlight UI Hub serving /<project-name>."""
+    lock = threading.Lock()
+    slug_to_path: dict[str, str] = {}
+    path_to_slug: dict[str, str] = {}
+    default_slug = ""
+
+    # Seed from global registry first, then ensure initial_ctx is registered & set as default
+    try:
+        for proj_root in scope.registry().get("projects", []):
+            p = Path(proj_root)
+            if p.is_dir() and (p / ".billy").is_dir():
+                _assign_slug(str(p), slug_to_path, path_to_slug)
+    except OSError:
+        pass
+
+    if initial_ctx is not None and initial_ctx.project and initial_ctx.project != "*":
+        default_slug = _assign_slug(initial_ctx.project, slug_to_path, path_to_slug)
+    elif slug_to_path:
+        default_slug = next(iter(slug_to_path))
+
+    def _ctx_for_slug(slug: str) -> scope.Scope | None:
+        with lock:
+            proj_path = slug_to_path.get(slug)
+        if not proj_path:
+            return None
+        p = Path(proj_path)
+        if not (p / ".billy").is_dir():
+            return None
+        return scope.Scope(p / ".billy", str(p), False, "cli")
+
+    def _load_state(ctx: scope.Scope) -> dict:
+        with scope.locked(ctx.directory):
+            scope.materialize(ctx)
+            with store.database(ctx.directory) as db:
+                return ui_state.collect_state(ctx, db, demo=False)
+
+    def _run_search(ctx: scope.Scope, reader: str, q: str) -> dict:
+        with scope.locked(ctx.directory):
+            with store.database(ctx.directory) as db:
+                return ui_state.search_memories_snapshot(ctx, db, reader, q)
+
+    chosen_port = _pick_port(bind_host, port, strict=strict_port)
+    base_url_holder = [f"http://{bind_host}:{chosen_port}"]
+
+    class HubHandler(BaseHTTPRequestHandler):
+        def log_message(self, fmt: str, *args) -> None:
+            return
+
+        def _send(self, body: bytes, content_type: str, status: int = HTTPStatus.OK, extra_headers: dict | None = None) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            for k, v in (extra_headers or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self) -> None:
+            parsed = urllib.parse.urlparse(self.path)
+            raw_path = parsed.path
+
+            if raw_path == "/api/health":
+                with lock:
+                    projs = [
+                        {"slug": s, "path": p, "url": f"{base_url_holder[0]}/{urllib.parse.quote(s)}"}
+                        for s, p in slug_to_path.items()
+                    ]
+                payload = json.dumps({
+                    "app": "24-billys",
+                    "mode": "hub",
+                    "pid": os.getpid(),
+                    "port": self.server.server_address[1],
+                    "projects": projs,
+                }, ensure_ascii=False).encode("utf8")
+                self._send(payload, "application/json; charset=utf-8")
+                return
+
+            if raw_path in ("/", "/index.html"):
+                with lock:
+                    target_slug = default_slug or (next(iter(slug_to_path)) if slug_to_path else "")
+                if target_slug:
+                    loc = "/" + urllib.parse.quote(target_slug)
+                    if parsed.query:
+                        loc += "?" + parsed.query
+                    self._send(b"", "text/plain; charset=utf-8", HTTPStatus.FOUND, {"Location": loc})
+                    return
+                self._send(b'{"error":"no_projects_registered"}', "application/json; charset=utf-8", HTTPStatus.NOT_FOUND)
+                return
+
+            segs = [urllib.parse.unquote(s) for s in raw_path.strip("/").split("/") if s]
+            if not segs:
+                self._send(b'{"error":"not_found"}', "application/json; charset=utf-8", HTTPStatus.NOT_FOUND)
+                return
+
+            slug = segs[0]
+            rest = "/" + "/".join(segs[1:]) if len(segs) > 1 else "/"
+            ctx = _ctx_for_slug(slug)
+            if ctx is None:
+                self._send(b'{"error":"project_not_found"}', "application/json; charset=utf-8", HTTPStatus.NOT_FOUND)
+                return
+
+            api_base = "/" + urllib.parse.quote(slug)
+            if rest in ("/", "/index.html"):
+                html_doc = render_html(_load_state(ctx), live=True, api_base=api_base).encode("utf8")
+                self._send(html_doc, "text/html; charset=utf-8")
+                return
+            if rest == "/api/state":
+                payload = json.dumps(_load_state(ctx), ensure_ascii=False).encode("utf8")
+                self._send(payload, "application/json; charset=utf-8")
+                return
+            if rest == "/api/search":
+                qs = urllib.parse.parse_qs(parsed.query)
+                reader = (qs.get("reader") or ["role_billy"])[0]
+                q = (qs.get("q") or [""])[0]
+                try:
+                    result = _run_search(ctx, reader, q)
+                    self._send(json.dumps(result, ensure_ascii=False).encode("utf8"), "application/json; charset=utf-8")
+                except scope.Error as exc:
+                    self._send(json.dumps({"error": str(exc)}).encode("utf8"), "application/json; charset=utf-8", HTTPStatus.BAD_REQUEST)
+                return
+
+            self._send(b'{"error":"not_found"}', "application/json; charset=utf-8", HTTPStatus.NOT_FOUND)
+
+        def do_POST(self) -> None:
+            parsed = urllib.parse.urlparse(self.path)
+            if parsed.path == "/api/shutdown":
+                self._send(b'{"stopping":true}', "application/json; charset=utf-8")
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
+                return
+            if parsed.path == "/api/register":
+                length = int(self.headers.get("Content-Length") or 0)
+                raw = self.rfile.read(min(length, 65536)).decode("utf8", errors="replace")
+                try:
+                    body = json.loads(raw or "{}")
+                    proj = str(Path(body.get("project") or "").resolve())
+                except (ValueError, OSError):
+                    self._send(b'{"error":"invalid_project"}', "application/json; charset=utf-8", HTTPStatus.BAD_REQUEST)
+                    return
+                if not (Path(proj) / ".billy").is_dir():
+                    self._send(b'{"error":"not_initialized"}', "application/json; charset=utf-8", HTTPStatus.BAD_REQUEST)
+                    return
+                with lock:
+                    slug = _assign_slug(proj, slug_to_path, path_to_slug)
+                url = f"{base_url_holder[0]}/{urllib.parse.quote(slug)}"
+                self._send(json.dumps({"slug": slug, "url": url}, ensure_ascii=False).encode("utf8"), "application/json; charset=utf-8")
+                return
+            self._send(b'{"error":"not_found"}', "application/json; charset=utf-8", HTTPStatus.NOT_FOUND)
+
+    server = ThreadingHTTPServer((bind_host, chosen_port), HubHandler)
+    actual_port = server.server_address[1]
+    base_url = f"http://{bind_host}:{actual_port}"
+    base_url_holder[0] = base_url
+    project_url = f"{base_url}/{urllib.parse.quote(default_slug)}" if default_slug else base_url
+    return server, base_url, project_url
 
 
 def _pick_port(host: str, preferred: int, strict: bool) -> int:
@@ -1297,7 +1546,7 @@ def build_server(
     ctx: scope.Scope,
     *,
     bind_host: str = "127.0.0.1",
-    port: int = 4242,
+    port: int = DEFAULT_PORT,
     strict_port: bool = False,
     demo: bool = False,
     replay_steps: list[dict] | None = None,
@@ -1357,48 +1606,186 @@ def build_server(
     return server, url
 
 
+def stop_hub(*, bind_host: str = "127.0.0.1", port: int | None = None) -> int:
+    """Stop a running background 24 Billys UI Hub cleanly via /api/shutdown."""
+    candidates: list[tuple[str, int]] = []
+    if port is not None:
+        candidates.append((bind_host, port))
+    else:
+        meta = _load_hub_meta()
+        if meta and meta.get("port"):
+            candidates.append((meta.get("host") or bind_host, int(meta["port"])))
+        if (bind_host, DEFAULT_PORT) not in candidates:
+            candidates.append((bind_host, DEFAULT_PORT))
+
+    for h, p in candidates:
+        if _probe_hub(h, p):
+            try:
+                _post_json(f"http://{h}:{p}/api/shutdown", {})
+            except (urllib.error.URLError, OSError):
+                pass
+            _clear_hub_meta(port=p)
+            print(f"Stopped 24 Billys Spotlight UI Hub at http://{h}:{p}")
+            return 0
+
+    _clear_hub_meta()
+    print("No running 24 Billys Spotlight UI Hub found.")
+    return 0
+
+
 def serve(
     *,
     cwd: str | None = None,
     host: str | None = None,
     bind_host: str = "127.0.0.1",
-    port: int = 4242,
+    port: int = DEFAULT_PORT,
     strict_port: bool = False,
     demo: bool = False,
     open_browser: bool = True,
+    foreground: bool = False,
+    stop: bool = False,
     on_ready: Callable[[str], None] | None = None,
 ) -> int:
-    """Start the local Pixel-Noir Spotlight Visualizer server until Ctrl-C."""
-    tmp_ctx = None
-    replay_steps = None
-    try:
-        if demo:
+    """Start or reuse the single-port multi-project Pixel-Noir Spotlight UI Hub (default :9871/<project>)."""
+    if stop:
+        return stop_hub(bind_host=bind_host, port=port if strict_port else None)
+
+    if demo:
+        tmp_ctx = None
+        try:
             tmp_ctx, ctx, replay_steps = ui_state.create_demo_workspace()
-        else:
-            ctx = scope.resolve(cwd=cwd, host=host)
-        server, url = build_server(
+            server, url = build_server(
+                ctx,
+                bind_host=bind_host,
+                port=port,
+                strict_port=strict_port,
+                demo=True,
+                replay_steps=replay_steps,
+            )
+            if on_ready:
+                on_ready(url)
+            else:
+                print(f"24 Billys Spotlight UI [DEMO] running at {url}")
+                print("Press Ctrl+C to stop.")
+            if open_browser:
+                threading.Timer(0.25, lambda: webbrowser.open(url)).start()
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+            finally:
+                server.server_close()
+            return 0
+        finally:
+            if tmp_ctx is not None:
+                tmp_ctx.cleanup()
+
+    ctx = scope.resolve(cwd=cwd, host=host)
+
+    # 1. Check if a 24 Billys Hub is already running on the target port (or recorded hub port)
+    probe_ports = [port]
+    if not strict_port:
+        meta = _load_hub_meta()
+        if meta and meta.get("port") and int(meta["port"]) not in probe_ports:
+            probe_ports.append(int(meta["port"]))
+
+    for cand_port in probe_ports:
+        if _probe_hub(bind_host, cand_port):
+            try:
+                reg = _post_json(f"http://{bind_host}:{cand_port}/api/register", {"project": ctx.project})
+                url = reg["url"]
+                if on_ready:
+                    on_ready(url)
+                else:
+                    print(f"24 Billys Spotlight UI [HUB] → {url}")
+                if open_browser:
+                    webbrowser.open(url)
+                return 0
+            except (urllib.error.URLError, KeyError, OSError):
+                pass
+
+    # 2. Foreground mode (also used by the spawned background daemon process)
+    if foreground or on_ready is not None:
+        server, base_url, project_url = build_hub_server(
             ctx,
             bind_host=bind_host,
             port=port,
             strict_port=strict_port,
-            demo=demo,
-            replay_steps=replay_steps,
         )
+        actual_port = server.server_address[1]
+        _save_hub_meta(bind_host, actual_port)
         if on_ready:
-            on_ready(url)
+            on_ready(project_url)
         else:
-            mode_label = "DEMO" if demo else "LIVE"
-            print(f"24 Billys Spotlight UI [{mode_label}] running at {url}")
+            print(f"24 Billys Spotlight UI [HUB] running at {project_url}")
             print("Press Ctrl+C to stop.")
         if open_browser:
-            threading.Timer(0.25, lambda: webbrowser.open(url)).start()
+            threading.Timer(0.25, lambda: webbrowser.open(project_url)).start()
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
         finally:
             server.server_close()
+            _clear_hub_meta(port=actual_port)
         return 0
-    finally:
-        if tmp_ctx is not None:
-            tmp_ctx.cleanup()
+
+    # 3. Default lightweight background daemon mode: spawn once, share across all projects!
+    cli_path = Path(__file__).resolve().parent / "billy_cli.py"
+    cmd = [
+        sys.executable,
+        str(cli_path),
+        "--project",
+        ctx.project,
+        "ui",
+        "--foreground",
+        "--no-open",
+        "--host-addr",
+        bind_host,
+    ]
+    if strict_port:
+        cmd.extend(["--port", str(port)])
+
+    popen_kwargs: dict = {
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+        "close_fds": True,
+    }
+    if os.name == "nt":
+        popen_kwargs["creationflags"] = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    else:
+        popen_kwargs["start_new_session"] = True
+
+    proc = subprocess.Popen(cmd, **popen_kwargs)
+
+    # Wait briefly for the background Hub to bind and answer /api/health
+    deadline = time.monotonic() + 4.0
+    ready_port = None
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            break
+        check_ports = [port]
+        if not strict_port:
+            meta = _load_hub_meta()
+            if meta and meta.get("port") and int(meta["port"]) not in check_ports:
+                check_ports.insert(0, int(meta["port"]))
+        for cp in check_ports:
+            if _probe_hub(bind_host, cp, timeout=0.25):
+                ready_port = cp
+                break
+        if ready_port is not None:
+            break
+        time.sleep(0.08)
+
+    if ready_port is None:
+        print(f"24 Billys error: failed to start Spotlight UI Hub on {bind_host}:{port}", file=sys.stderr)
+        return 1
+
+    reg = _post_json(f"http://{bind_host}:{ready_port}/api/register", {"project": ctx.project})
+    project_url = reg["url"]
+    print(f"24 Billys Spotlight UI [HUB] running at {project_url}")
+    print("Run `billy ui --stop` to stop the background server.")
+    if open_browser:
+        webbrowser.open(project_url)
+    return 0

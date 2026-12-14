@@ -36,7 +36,8 @@
 
 ```sh
 ./billy ui --demo   # Interactive multi-host walkthrough (isolated sandbox)
-billy ui            # Live local monitor for your project .billy/
+billy ui            # Single-port multi-project Hub (http://127.0.0.1:9871/<project>)
+billy ui --stop     # Stop the background Spotlight UI Hub
 ```
 
 ---

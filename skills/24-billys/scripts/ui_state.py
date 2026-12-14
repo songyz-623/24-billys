@@ -466,7 +466,7 @@ def collect_state(
     pending_handoffs = sum(1 for h in all_handoffs if h["status"] == "pending")
 
     return {
-        "version": "2.4.1",
+        "version": "2.4.2",
         "demo": demo,
         "lang": default_lang,
         "supported_langs": [{"code": k, "label": i18n.LANG_LABELS[k]} for k in i18n.SUPPORTED_LANGS],

@@ -20,7 +20,7 @@ CLI 支持两种调用方式，底层完全等价：
 | `billy brief <角色> --task "<任务>" [--handoff ID] [--budget 2500]` | `workflow.brief` | 按 Token 预算拼装干净的 Subagent 聚光灯开工简报 |
 | `billy finish <角色> --task "..." --outcome "..." [--to <角色>] [--deliverable ...] [--risk ...] [--next-action ...] [--remember ...] [--remember-shared ...] [--complete-handoff ID] [--sid ...] [--turn ...]` | `workflow.finish` | 退场一键收尾：关旧交接、发新交接、写总结记忆、记真实对话 ID |
 | `billy abort <角色> [--reason "..."]` | `workflow.abort` | 撤灯/取消未完成的并行在岗任务（用于 Subagent 异常断流或手动中止） |
-| `billy ui [--port 4242] [--demo] [--no-open]` | —（本地实时服务） | 启动零依赖「聚光灯（The Spot）」实时可视化看板（`--demo` 启动跨宿主交互演练沙箱） |
+| `billy ui [--port 9871] [--demo] [--no-open] [--stop]` | —（本地实时服务） | 启动单端口多项目「聚光灯（The Spot）」实时看板（默认 `127.0.0.1:9871/<项目名>` 后台常驻，`--stop` 一键停止，`--demo` 启动隔离演练沙箱） |
 | `billy dashboard [--out-md ...] [--out-html ...]` | `workflow.dashboard` | 输出项目角色团队与交接链路看板（Markdown / 可离线交互的聚光灯 HTML 快照） |
 | `billy migrate-v1` | `scope.migrate_v1` | 手动触发将旧版 `.billy/skills/24-billys` 或 `.billy/hosts/*` 迁入统一 v2 库 |
 

@@ -27,7 +27,7 @@
 
 ## 「聚光灯」像素剧场可视化看板（`billy ui`）
 
-直观看到当前哪个像素小人站在 **“聚光灯（The Spot）”** 下执勤、8-bit 像素信封如何传递结构化交接单，以及 SQLite 里的**人格独家记忆**如何被严格隔离——**纯 Python 标准库驱动（零 npm、零 React、零外部 CDN、内置 9 国语言切换与 46,000+ 像素形象拼装组合）**。
+直观看到当前哪些像素小人站在 **“聚光灯（The Spot）”** 下执勤（单人经典聚光灯，多人并行时中央光柱与光圈自适应扩大，4+ 人自动双排同站灯下）、8-bit 像素信封如何传递结构化交接单，以及 SQLite 里的**人格独家记忆**如何被严格隔离——**纯 Python 标准库驱动（零 npm、零 React、零外部 CDN、单端口 `9871/<项目名>` 多项目复用、内置 9 国语言切换与 46,000+ 像素形象拼装组合）**。
 
 <p align="center">
   <img src="../../assets/spotlight-demo.gif" alt="24 Billys 聚光灯实时可视化看板演示" width="100%" />
@@ -37,8 +37,11 @@
 # 零风险一键体验跨宿主交互演练沙箱（不污染当前项目）：
 ./billy ui --demo
 
-# 实时监控你当前项目的 .billy/ 团队动态（每 1.5 秒自动同步，纯只读本地服务）：
+# 启动单端口多项目实时看板（默认 http://127.0.0.1:9871/<项目名>，后台常驻、每 1.5 秒自动同步）：
 billy ui
+
+# 一键停止后台看板服务：
+billy ui --stop
 ```
 
 ---
@@ -149,11 +152,12 @@ flowchart TD
 | `billy init [--mode project\|global] [--split-mode ask\|auto] [--style pragmatic\|balanced\|immersive] [--no-migrate]` | 初始化 `.billy/`（默认自动无损迁移旧版 v1 数据） |
 | `billy scan [--apply] [--only 角色1,角色2] [--max 4]` | **项目扫描**：零 Token 扫描技术栈与目录，克制提议专属角色团队（`--apply` 幂等一键建队并写入技术栈共享记忆） |
 | `billy status` | 查看角色数、有效记忆、待办交接、草稿技能与检索模式 |
-| `billy config [--split-mode ask\|auto] [--style ...] [--budget 2500] [--max-roles 24]` | 查看或修改项目配置 |
+| `billy config [--split-mode ask\|auto] [--style ...] [--lang ...] [--budget 2500] [--max-roles 0] [--spotlight-timeout 30]` | 查看或修改项目配置（`--max-roles 0` 不限人数，`--spotlight-timeout 30` 超时自动撤灯分钟数） |
 | `billy route --task "<任务>"` | 零成本本地路由：评估角色匹配度与分裂建议 |
 | `billy brief <角色> --task "<任务>" [--handoff <ID>] [--budget 2500]` | 按预算拼装 6 段式干净 Subagent 聚光灯简报 |
 | `billy finish <角色> --task "..." --outcome "..." [--to <下一角色>] [--deliverable ...] [--decision ...] [--risk ...] [--next-action ...] [--remember ...] [--remember-shared ...] [--learn ...] [--complete-handoff <ID>] [--sid ...] [--turn ...]` | 退场一键收尾：关旧交接、发新交接、写总结记忆与真实对话 ID |
-| `billy ui [--port 4242] [--demo] [--no-open]` | 启动零依赖「聚光灯（The Spot）」本地实时可视化看板（`--demo` 启动跨宿主交互演练沙箱） |
+| `billy abort <角色> [--reason "..."]` | 撤灯/取消异常断流或中途取消的并行在岗任务（不污染记忆与交接单） |
+| `billy ui [--port 9871] [--demo] [--no-open] [--stop]` | 启动单端口多项目「聚光灯（The Spot）」实时看板（默认 `http://127.0.0.1:9871/<项目名>` 后台常驻，`--stop` 关停，`--demo` 启动隔离演练沙箱） |
 | `billy dashboard [--out-md <路径>] [--out-html <路径>]` | 生成终端 / Markdown / 可离线交互的聚光灯 HTML 快照 |
 | `billy migrate-v1` | 手动无损迁移旧版 v1 数据 |
 

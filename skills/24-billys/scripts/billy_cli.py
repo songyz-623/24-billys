@@ -283,12 +283,14 @@ def _build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--out-md", default=None, help="导出 Markdown 路径")
     sp.add_argument("--out-html", default=None, help="导出独立 HTML 看板路径")
 
-    # ui (live Spotlight visualizer)
-    sp = sub.add_parser("ui", help="启动零依赖「聚光灯（The Spot）」本地实时可视化看板")
-    sp.add_argument("--port", type=int, default=None, help="本地监听端口（默认 4242，被占用时自动顺延）")
+    # ui (live Spotlight visualizer — single-port multi-project Hub)
+    sp = sub.add_parser("ui", help="启动零依赖「聚光灯（The Spot）」单端口多项目实时看板（默认 9871/<项目名>）")
+    sp.add_argument("--port", type=int, default=None, help="本地监听端口（默认 9871，多项目复用同一端口）")
     sp.add_argument("--host-addr", default="127.0.0.1", help="监听地址（默认 127.0.0.1）")
     sp.add_argument("--demo", action="store_true", help="启动隔离的跨宿主交互演练沙箱（不污染当前项目）")
     sp.add_argument("--no-open", action="store_true", help="仅启动服务，不自动打开浏览器")
+    sp.add_argument("--foreground", action="store_true", help="在前台运行服务（不转为后台常驻）")
+    sp.add_argument("--stop", action="store_true", help="停止后台运行的聚光灯看板服务")
 
     # persona
     per = sub.add_parser("persona", help="角色全生命周期管理")
@@ -694,10 +696,12 @@ def main(argv: list[str] | None = None) -> int:
                 cwd=args.project,
                 host=args.host,
                 bind_host=args.host_addr,
-                port=args.port if args.port is not None else 4242,
+                port=args.port if args.port is not None else ui_server.DEFAULT_PORT,
                 strict_port=args.port is not None,
                 demo=args.demo,
                 open_browser=not args.no_open,
+                foreground=args.foreground,
+                stop=args.stop,
             )
         op, data = _dispatch_cli(args)
         result = execute(op, data, cwd=args.project, host=args.host)
