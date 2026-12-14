@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../../LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB.svg)](https://www.python.org/)
 [![Dependencies: Zero](https://img.shields.io/badge/零依赖-Python标准库%20%2B%20SQLite-2ea44f.svg)](#为什么选择-24-billys)
-[![Tests: 60 Passing](https://img.shields.io/badge/测试-60%20项全通过-2ea44f.svg)](#兼容性与测试)
+[![Tests: 62 Passing](https://img.shields.io/badge/测试-62%20项全通过-2ea44f.svg)](#兼容性与测试)
 [![Agents](https://img.shields.io/badge/全主流宿主-Antigravity%20%7C%20Claude%20%7C%20Codex%20%7C%20Cursor%20%7C%20Trae%20%7C%20OpenCode%20%7C%20Kimi%20%7C%20Hermes-6f42c1.svg)](../compatibility.md)
 
 [English](../../README.md) | **简体中文** | [繁體中文](./README.zh-TW.md) | [日本語](./README.ja.md) | [한국어](./README.ko.md) | [Español](./README.es.md) | [Türkçe](./README.tr.md) | [Русский](./README.ru.md) | [Tiếng Việt](./README.vi.md)
@@ -143,6 +143,7 @@ flowchart TD
 | 命令 | 说明 |
 | :--- | :--- |
 | `billy init [--mode project\|global] [--split-mode ask\|auto] [--style pragmatic\|balanced\|immersive] [--no-migrate]` | 初始化 `.billy/`（默认自动无损迁移旧版 v1 数据） |
+| `billy scan [--apply] [--only 角色1,角色2] [--max 4]` | **项目扫描**：零 Token 扫描技术栈与目录，克制提议专属角色团队（`--apply` 幂等一键建队并写入技术栈共享记忆） |
 | `billy status` | 查看角色数、有效记忆、待办交接、草稿技能与检索模式 |
 | `billy config [--split-mode ask\|auto] [--style ...] [--budget 2500] [--max-roles 24]` | 查看或修改项目配置 |
 | `billy route --task "<任务>"` | 零成本本地路由：评估角色匹配度与分裂建议 |
@@ -205,7 +206,7 @@ flowchart TD
 
 ## 兼容性与测试
 
-全宿主兼容矩阵见 [docs/compatibility.md](../compatibility.md)。运行全套 60 项零依赖测试：
+全宿主兼容矩阵见 [docs/compatibility.md](../compatibility.md)。运行全套 62 项零依赖测试：
 ```sh
 python3 -m unittest discover -s tests -v
 ```

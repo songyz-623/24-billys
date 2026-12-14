@@ -17,6 +17,14 @@ license: MIT
 
 所有宿主（Antigravity / Claude Code / Codex / OpenCode / Trae / Hermes / Kimi / Cursor / Gemini CLI / 独立 CLI）**共用当前项目的同一套 `.billy/` 角色团队、记忆库与交接单**。若项目尚未初始化，先执行 `billy init`。
 
+### 项目扫描（可选，快速建队）
+当用户希望快速为当前项目搭建初始角色团队、或项目新增了技术栈模块时，可运行零 Token 静态扫描：
+```bash
+billy scan              # 只读扫描项目结构与技术栈，输出精炼建队提案
+billy scan --apply      # 用户确认后一键创建角色并写入项目技术栈共享记忆（支持 --only 指定部分角色）
+```
+* 重复运行幂等安全：已有角色自动跳过，绝不重复建队。
+
 ---
 
 ## 核心三步主循环（极简、防遗漏）

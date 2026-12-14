@@ -114,6 +114,10 @@ def execute(op: str, data: dict, *, cwd: str | None = None, host: str | None = N
                     "pending_handoffs": len(pending_h),
                     "skill_drafts": len(role_skills.list_drafts(ctx)["drafts"]),
                 }
+            if op == "project.scan":
+                import project_scan
+
+                return project_scan.scan_project(ctx, db, **data)
             if op in workflow.COMMANDS:
                 return workflow.COMMANDS[op](ctx, db, **data)
             if op in handoffs.COMMANDS:
@@ -137,6 +141,34 @@ def execute(op: str, data: dict, *, cwd: str | None = None, host: str | None = N
 
 def _format_human(op: str, result: dict) -> str:
     """Compact human/LLM-friendly Markdown formatting when --json is not requested."""
+    if op == "project.scan":
+        is_zh = result.get("lang") in ("zh-CN", "zh-TW")
+        stack_txt = ", ".join(result["stack"]) if result["stack"] else ("未识别特定框架" if is_zh else "General / early-stage")
+        lines = [
+            f"### {'项目扫描报告' if is_zh else 'Project Scan Report'} ({result['files_scanned']} {'个文件' if is_zh else 'files'})",
+            f"- {'技术栈' if is_zh else 'Stack'}: {stack_txt}",
+            f"- {'目录' if is_zh else 'Top dirs'}: {', '.join(result['top_dirs'][:8]) or '.'}",
+            "",
+            f"#### {'建议角色团队' if is_zh else 'Proposed Specialist Team'}",
+        ]
+        for p in result["proposals"]:
+            ev = ", ".join(p["evidence"][:3])
+            mark = (" [已存在]" if is_zh else " [exists]") if p["already_exists"] else ""
+            lines.append(f"- **{p['occupation']}**{mark} (`{ev}`) — {p['scope_do']}")
+        lines.append("")
+        lines.append(f"- {'团队共享记忆' if is_zh else 'Shared memory'}: {result['proposed_memory']}")
+        if result["applied"]:
+            created_names = ", ".join(r["name"] for r in result["created_roles"]) or ("无新增" if is_zh else "none")
+            lines.append(f"- {'已创建角色' if is_zh else 'Created roles'}: {created_names}")
+            if result["skipped_existing"]:
+                lines.append(f"- {'已跳过已有角色' if is_zh else 'Skipped existing'}: {', '.join(result['skipped_existing'])}")
+        else:
+            lines.append(
+                "确认后执行 `billy scan --apply` 一键建队（或 `--only \"角色1,角色2\"` 指定部分角色）。"
+                if is_zh
+                else "Run `billy scan --apply` to create this team (or `--only \"Role1,Role2\"` to pick a subset)."
+            )
+        return "\n".join(lines)
     if op == "workflow.brief":
         return result["brief_markdown"].rstrip()
     if op == "workflow.dashboard":
@@ -205,6 +237,12 @@ def _build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--max-roles", type=int, default=None)
 
     sub.add_parser("migrate-v1", help="将旧版 v1 数据无损迁移到当前项目统一库")
+
+    # Project scan (zero-LLM-cost static analysis & specialist team proposal)
+    sp = sub.add_parser("scan", help="项目扫描：零 Token 扫描技术栈并提议专属角色团队（加 --apply 确认建队）")
+    sp.add_argument("--apply", action="store_true", help="按扫描提案一键创建角色并写入项目技术栈共享记忆")
+    sp.add_argument("--only", action="append", default=None, help="仅创建指定角色名（支持逗号分隔或重复传参）")
+    sp.add_argument("--max", dest="max_roles", type=int, default=4, help="最多提议的角色数量（默认 4，上限 8）")
 
     # Core 3-step workflow: route / brief / finish
     sp = sub.add_parser("route", help="零成本分析任务并给出唤醒/分裂建议")
@@ -461,6 +499,12 @@ def _dispatch_cli(args: argparse.Namespace) -> tuple[str, dict]:
         return "scope.config", data
     if cmd == "migrate-v1":
         return "scope.migrate_v1", {}
+    if cmd == "scan":
+        return "project.scan", {
+            "apply": args.apply,
+            "only": args.only,
+            "max_roles": args.max_roles,
+        }
     if cmd == "route":
         return "workflow.route", {"task": args.task}
     if cmd == "brief":

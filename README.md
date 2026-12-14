@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB.svg)](https://www.python.org/)
 [![Dependencies: Zero](https://img.shields.io/badge/Dependencies-Zero%20(Stdlib%20%2B%20SQLite)-2ea44f.svg)](#why-24-billys)
-[![Tests: 60 Passing](https://img.shields.io/badge/Tests-60%20Passing-2ea44f.svg)](#compatibility--testing)
+[![Tests: 62 Passing](https://img.shields.io/badge/Tests-62%20Passing-2ea44f.svg)](#compatibility--testing)
 [![Agents](https://img.shields.io/badge/Agents-Antigravity%20%7C%20Claude%20%7C%20Codex%20%7C%20Cursor%20%7C%20Trae%20%7C%20OpenCode%20%7C%20Kimi%20%7C%20Hermes-6f42c1.svg)](docs/compatibility.md)
 
 **English** | [简体中文](./docs/i18n/README.zh-CN.md) | [繁體中文](./docs/i18n/README.zh-TW.md) | [日本語](./docs/i18n/README.ja.md) | [한국어](./docs/i18n/README.ko.md) | [Español](./docs/i18n/README.es.md) | [Türkçe](./docs/i18n/README.tr.md) | [Русский](./docs/i18n/README.ru.md) | [Tiếng Việt](./docs/i18n/README.vi.md)
@@ -157,6 +157,7 @@ All commands work via **`billy <command>`**, **`python3 skills/24-billys/scripts
 | Command | Description |
 | :--- | :--- |
 | `billy init [--mode project\|global] [--split-mode ask\|auto] [--style pragmatic\|balanced\|immersive] [--lang auto\|en\|zh-CN\|...] [--no-migrate]` | Initialize `.billy/` in the current project with optional language preference (auto-migrates v1 data) |
+| `billy scan [--apply] [--only Role1,Role2] [--max 4]` | **Project Scan**: zero-LLM-cost static analysis proposing a tailored specialist team & shared stack memory (`--apply` creates idempotently) |
 | `billy status` | Show project summary, role counts, active memories, pending handoffs, skill drafts, and FTS mode |
 | `billy config [--split-mode ask\|auto] [--style ...] [--lang ...] [--budget 2500] [--max-roles 0]` | Inspect or update `.billy/config.json` (`--max-roles 0` = unlimited) |
 | `billy route --task "<task>"` | Zero-LLM-cost local routing: scores existing roles, checks pending handoffs, and suggests summoning or splitting |
@@ -246,7 +247,7 @@ Set `BILLY_READER=<role_id>` to enforce hard CLI-level RBAC isolation during rea
 
 See the complete host compatibility matrix in [docs/compatibility.md](docs/compatibility.md).
 
-Run the full zero-dependency automated test suite (60 tests):
+Run the full zero-dependency automated test suite (62 tests):
 ```sh
 python3 -m unittest discover -s tests -v
 ```

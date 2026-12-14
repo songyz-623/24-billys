@@ -13,6 +13,7 @@ CLI 支持两种调用方式，底层完全等价：
 | CLI 命令 | JSON 操作名 | 作用 |
 | :--- | :--- | :--- |
 | `billy init [--split-mode ask\|auto] [--style pragmatic\|balanced\|immersive] [--lang auto\|en\|zh-CN\|...]` | `scope.enable` | 初始化项目 `.billy/`（支持设置 9 国语言偏好，自动无损迁移旧版 v1 数据） |
+| `billy scan [--apply] [--only 角色1,角色2] [--max 4]` | `project.scan` | **项目扫描**：零 Token 扫描技术栈与目录，输出建队提案；加 `--apply` 一键创建角色并写入共享技术栈记忆（幂等可重跑） |
 | `billy status` | `status` | 查看项目角色数、有效记忆、待办交接、草稿技能与检索模式 |
 | `billy config [--split-mode ...] [--style ...] [--lang ...] [--budget 2500]` | `scope.config` | 查看或更新 `.billy/config.json` |
 | `billy route --task "<任务>"` | `workflow.route` | 零成本本地路由：评估已有角色匹配度与分裂建议 |
