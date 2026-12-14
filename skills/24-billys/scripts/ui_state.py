@@ -466,7 +466,7 @@ def collect_state(
     pending_handoffs = sum(1 for h in all_handoffs if h["status"] == "pending")
 
     return {
-        "version": "2.4.0",
+        "version": "2.4.1",
         "demo": demo,
         "lang": default_lang,
         "supported_langs": [{"code": k, "label": i18n.LANG_LABELS[k]} for k in i18n.SUPPORTED_LANGS],
@@ -793,8 +793,8 @@ def create_demo_workspace() -> tuple[tempfile.TemporaryDirectory, scope.Scope, l
                     },
                 ],
                 "active_handoff_id": None,
-                "caption": "Designer & Architect light up 2 parallel spotlights — isolated contexts & independent token budgets, zero cross-pollution.",
-                "caption_zh": "设计师与架构师同时点亮两盏并行聚光灯 — 独立上下文、独立 token 预算，双线推进互不污染。",
+                "caption": "Designer & Architect work in parallel inside an expanded spotlight — isolated contexts & independent token budgets, zero cross-pollution.",
+                "caption_zh": "设计师与架构师同站扩大的聚光灯下并行执勤 — 独立上下文、独立 token 预算，双线推进互不污染。",
             },
             {
                 "id": "step_3",

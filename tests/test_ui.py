@@ -115,7 +115,7 @@ class SpotlightUITests(BillyCase):
             html_doc = ui_server.render_html(state, live=False)
             self.assertIn("pulse-calendar", html_doc)
             self.assertIn("hero-bob", html_doc)
-            self.assertIn("SLOT_CONFIGS", html_doc)
+            self.assertIn("beamProfile", html_doc)
             # Step 2 showcases dual parallel spotlights (Designer + Architect)
             step2 = state["replay_steps"][1]
             self.assertEqual(len(step2["spotlights"]), 2)

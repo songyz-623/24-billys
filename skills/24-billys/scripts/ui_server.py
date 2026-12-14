@@ -767,9 +767,8 @@ function renderArena(){
   const activeSpots = effectiveSpotlights();
   const allRoles = STATE.roles || [];
 
-  // Resolve main stage spotlights (1..3) and overflow duty roles (4+)
+  // ALL active on-duty personas stand together inside the expanding central spotlight
   let mainSpots = [];
-  const overflowDutyMap = {};
   if (activeSpots.length === 0) {
     const fallbackRole = allRoles.find(r => r.id === sp.role_id) || allRoles[0];
     if (fallbackRole) {
@@ -780,8 +779,7 @@ function renderArena(){
       }];
     }
   } else {
-    mainSpots = activeSpots.slice(0, 3);
-    activeSpots.slice(3).forEach(item => { overflowDutyMap[item.role_id] = item; });
+    mainSpots = activeSpots.slice(0, 8);
   }
 
   const mainSpotMap = {};
@@ -793,8 +791,9 @@ function renderArena(){
   const spotRoles = mainSpots.map(s => allRoles.find(r => r.id === s.role_id)).filter(Boolean);
   const spotIdSet = new Set(spotRoles.map(r => r.id));
   const spotCount = Math.max(1, spotRoles.length);
+  const isMultiRow = spotCount >= 4;
 
-  // Stage overflow guard: cap total visible stage personas so even 50-persona teams stay crystal-clear
+  // Stage overflow guard: keep all on-duty personas inside the spotlight + cap standby rim cleanly
   let rolesList = allRoles;
   const rosterBar = document.getElementById("roster-bar");
   const maxOthers = spotCount === 1 ? 8 : 6;
@@ -803,8 +802,8 @@ function renderArena(){
     (STATE.handoffs || []).slice(0, 6).forEach(h => { hoIds.add(h.from_role); hoIds.add(h.to_role); });
     const others = allRoles.filter(r => !spotIdSet.has(r.id));
     others.sort((a, b) => {
-      const sa = (overflowDutyMap[a.id] ? 200 : 0) + (a.id === SELECTED_ROLE ? 100 : 0) + (hoIds.has(a.id) ? 30 : 0) + (a.status === "active" ? 10 : 0);
-      const sb = (overflowDutyMap[b.id] ? 200 : 0) + (b.id === SELECTED_ROLE ? 100 : 0) + (hoIds.has(b.id) ? 30 : 0) + (b.status === "active" ? 10 : 0);
+      const sa = (a.id === SELECTED_ROLE ? 100 : 0) + (hoIds.has(a.id) ? 30 : 0) + (a.status === "active" ? 10 : 0);
+      const sb = (b.id === SELECTED_ROLE ? 100 : 0) + (hoIds.has(b.id) ? 30 : 0) + (b.status === "active" ? 10 : 0);
       return sb - sa;
     });
     rolesList = spotRoles.concat(others.slice(0, maxOthers));
@@ -819,26 +818,46 @@ function renderArena(){
     rosterBar.style.display = "none";
   }
 
-  // Spotlight geometry profiles for 1, 2, or 3 parallel beams
-  const SLOT_CONFIGS = {
-    1: [{ x: 380, y: 226, pxSize: 5, lampW: 68, coneHalfW: 162, floorRx: 146, floorRy: 44, dustCount: 8 }],
-    2: [
-      { x: 245, y: 206, pxSize: 4, lampW: 54, coneHalfW: 98, floorRx: 86, floorRy: 26, dustCount: 4 },
-      { x: 515, y: 206, pxSize: 4, lampW: 54, coneHalfW: 98, floorRx: 86, floorRy: 26, dustCount: 4 },
-    ],
-    3: [
-      { x: 175, y: 200, pxSize: 4, lampW: 48, coneHalfW: 78, floorRx: 70, floorRy: 22, dustCount: 3 },
-      { x: 380, y: 200, pxSize: 4, lampW: 48, coneHalfW: 78, floorRx: 70, floorRy: 22, dustCount: 3 },
-      { x: 585, y: 200, pxSize: 4, lampW: 48, coneHalfW: 78, floorRx: 70, floorRy: 22, dustCount: 3 },
-    ],
-  };
-  const slotDefs = SLOT_CONFIGS[spotCount] || SLOT_CONFIGS[1];
+  // Dynamic expanding central spotlight profile: grows smoothly with on-duty count (1 -> 2 -> 3 -> 4+ multi-row)
+  const beamProfile = spotCount === 1
+    ? { lampW: 68, coneHalfW: 162, floorRx: 146, floorRy: 44, floorY: CY + 44, dustCount: 8, pxSize: 5 }
+    : spotCount === 2
+    ? { lampW: 112, coneHalfW: 218, floorRx: 196, floorRy: 52, floorY: 258, dustCount: 10, pxSize: 4 }
+    : spotCount === 3
+    ? { lampW: 152, coneHalfW: 266, floorRx: 242, floorRy: 58, floorY: 258, dustCount: 12, pxSize: 4 }
+    : { lampW: 196, coneHalfW: 306, floorRx: 274, floorRy: 84, floorY: 214, dustCount: 14, pxSize: 3 };
 
+  // Compute stage coordinates for all on-duty personas inside THE SPOT (single row for 1-3, 2 rows for 4+)
   const pos = {};
-  spotRoles.forEach((r, i) => {
-    const cfg = slotDefs[i];
-    pos[r.id] = { x: cfg.x, y: cfg.y, isSpot: true, pxSize: cfg.pxSize, slotIdx: i };
-  });
+  if (spotCount === 1) {
+    if (spotRoles[0]) pos[spotRoles[0].id] = { x: CX, y: CY - 14, isSpot: true, pxSize: 5, slotIdx: 0 };
+  } else if (spotCount === 2) {
+    const xs = [295, 465];
+    spotRoles.forEach((r, i) => {
+      pos[r.id] = { x: xs[i], y: 210, isSpot: true, pxSize: 4, slotIdx: i };
+    });
+  } else if (spotCount === 3) {
+    const xs = [244, 380, 516];
+    spotRoles.forEach((r, i) => {
+      pos[r.id] = { x: xs[i], y: 210, isSpot: true, pxSize: 4, slotIdx: i };
+    });
+  } else {
+    // 4+ personas: crisp 2-row RPG party formation inside the grand spotlight
+    const backCount = Math.floor(spotCount / 2);
+    const frontCount = spotCount - backCount;
+    const backSpan = backCount === 2 ? 170 : Math.min(340, (backCount - 1) * 130);
+    const frontSpan = frontCount === 2 ? 250 : Math.min(390, (frontCount - 1) * 140);
+    spotRoles.forEach((r, i) => {
+      if (i < backCount) {
+        const x = backCount === 1 ? CX : Math.round(CX - backSpan / 2 + (i * backSpan) / (backCount - 1));
+        pos[r.id] = { x, y: 124, isSpot: true, pxSize: 3, slotIdx: i };
+      } else {
+        const fi = i - backCount;
+        const x = frontCount === 1 ? CX : Math.round(CX - frontSpan / 2 + (fi * frontSpan) / (frontCount - 1));
+        pos[r.id] = { x, y: 226, isSpot: true, pxSize: 3, slotIdx: i };
+      }
+    });
+  }
 
   const orbitRoles = rolesList.filter(r => !spotIdSet.has(r.id));
   const activeOrbit = orbitRoles.filter(r => r.status === "active");
@@ -854,20 +873,20 @@ function renderArena(){
     const coords = presetCoords[activeOrbit.length];
     activeOrbit.forEach((r, i) => {
       if (coords) {
-        pos[r.id] = { x: coords[i][0], y: coords[i][1], isSpot: false, idx: i };
+        pos[r.id] = { x: coords[i][0], y: coords[i][1], isSpot: false, pxSize: 4, idx: i };
       } else {
         const ang = (-0.18 * Math.PI) + (i * (1.42 * Math.PI) / Math.max(activeOrbit.length - 1, 1));
-        pos[r.id] = { x: Math.round(CX + Math.cos(ang) * 255), y: Math.round(CY + Math.sin(ang) * 145), isSpot: false, idx: i };
+        pos[r.id] = { x: Math.round(CX + Math.cos(ang) * 255), y: Math.round(CY + Math.sin(ang) * 145), isSpot: false, pxSize: 4, idx: i };
       }
     });
     dormantOrbit.forEach((r, i) => {
-      pos[r.id] = { x: 76 + i * 74, y: 334, isSpot: false, dormant: true, idx: i };
+      pos[r.id] = { x: 76 + i * 74, y: 334, isSpot: false, dormant: true, pxSize: 3, idx: i };
     });
   } else {
-    // Parallel multi-spotlight mode: place all non-spot roles cleanly along the lower stage apron
+    // Expanded spotlight mode: standby & dormant personas line up cleanly along the lower dark apron
     const apronRoles = activeOrbit.concat(dormantOrbit);
-    const apronY = spotCount === 2 ? 346 : 348;
-    const minX = 96, maxX = 664;
+    const apronY = isMultiRow ? 360 : 356;
+    const minX = 104, maxX = 656;
     apronRoles.forEach((r, i) => {
       const x = apronRoles.length === 1
         ? CX
@@ -877,7 +896,7 @@ function renderArena(){
         y: apronY,
         isSpot: false,
         dormant: r.status !== "active",
-        overflowDuty: Boolean(overflowDutyMap[r.id]),
+        pxSize: 3,
         idx: i,
       };
     });
@@ -895,57 +914,52 @@ function renderArena(){
     parts.push(`<line x1="0" y1="${gy}" x2="760" y2="${gy}" stroke="#0d1324" stroke-width="1"/>`);
   }
 
-  // Overhead pixel stage truss
+  // Overhead pixel stage truss + expanding central spotlight fixture
   parts.push(`<rect x="0" y="0" width="760" height="12" fill="#0d1220"/>`);
   parts.push(`<rect x="0" y="12" width="760" height="2" fill="#232f4d"/>`);
   for (let tx = 16; tx < 760; tx += 36) {
     parts.push(`<rect x="${tx}" y="3" width="12" height="6" fill="#182238"/>`);
   }
 
-  // Render dynamic overhead lamps, volumetric beams, dust motes & floor ellipses (1..3 spotlights)
-  slotDefs.slice(0, spotCount).forEach((slot, sIdx) => {
-    const sx = slot.x;
-    const floorY = slot.y + (slot.pxSize * 7) + 25;
-    const lampHalf = Math.round(slot.lampW / 2);
-    const bulbHalf = Math.round(lampHalf * 0.72);
-    const coreHalf = Math.round(lampHalf * 0.48);
-    const midHalf = Math.round(slot.coneHalfW * 0.74);
-    const innerHalf = Math.round(slot.coneHalfW * 0.48);
+  const lampHalf = Math.round(beamProfile.lampW / 2);
+  const bulbHalf = Math.round(lampHalf * 0.78);
+  const coreHalf = Math.round(lampHalf * 0.56);
+  const midHalf = Math.round(beamProfile.coneHalfW * 0.76);
+  const innerHalf = Math.round(beamProfile.coneHalfW * 0.52);
+  const coneBottomY = beamProfile.floorY + Math.round(beamProfile.floorRy * 0.45);
 
-    // Lamp fixture on truss
-    parts.push(`<rect x="${sx - lampHalf}" y="4" width="${slot.lampW}" height="14" fill="#1b243b" stroke="#475985" stroke-width="2"/>`);
-    parts.push(`<rect x="${sx - bulbHalf}" y="16" width="${bulbHalf * 2}" height="6" fill="#f5c451"/>`);
-    parts.push(`<rect x="${sx - coreHalf}" y="18" width="${coreHalf * 2}" height="4" fill="#fff3c4"/>`);
+  parts.push(`<rect x="${CX - lampHalf}" y="4" width="${beamProfile.lampW}" height="14" fill="#1b243b" stroke="#475985" stroke-width="2"/>`);
+  parts.push(`<rect x="${CX - bulbHalf}" y="16" width="${bulbHalf * 2}" height="6" fill="#f5c451"/>`);
+  parts.push(`<rect x="${CX - coreHalf}" y="18" width="${coreHalf * 2}" height="4" fill="#fff3c4"/>`);
 
-    // Stepped 8-bit volumetric spotlight cone
-    const pulseDelay = sIdx > 0 ? `style="animation-delay:${(sIdx * 0.65).toFixed(2)}s"` : "";
-    parts.push(`<g class="lamp-pulse" ${pulseDelay}>`);
-    parts.push(`<polygon points="${sx - bulbHalf},22 ${sx + bulbHalf},22 ${sx + slot.coneHalfW},${floorY + 18} ${sx - slot.coneHalfW},${floorY + 18}" fill="rgba(245,196,81,0.08)"/>`);
-    parts.push(`<polygon points="${sx - coreHalf - 3},22 ${sx + coreHalf + 3},22 ${sx + midHalf},${floorY + 8} ${sx - midHalf},${floorY + 8}" fill="rgba(245,196,81,0.12)"/>`);
-    parts.push(`<polygon points="${sx - coreHalf + 2},22 ${sx + coreHalf - 2},22 ${sx + innerHalf},${floorY - 2} ${sx - innerHalf},${floorY - 2}" fill="rgba(255,235,148,0.10)"/>`);
-    for (let sy = 36; sy < floorY + 8; sy += 12) {
-      const tFrac = (sy - 22) / Math.max(floorY - 8, 1);
-      const halfW = Math.round(bulbHalf * 0.8 + tFrac * (slot.coneHalfW * 0.72));
-      parts.push(`<rect x="${sx - halfW}" y="${sy}" width="${halfW * 2}" height="2" fill="rgba(255,235,148,0.05)"/>`);
-    }
-    parts.push(`</g>`);
+  // Stepped 8-bit volumetric spotlight cone expanding with parallel team size
+  parts.push(`<g class="lamp-pulse">`);
+  parts.push(`<polygon points="${CX - bulbHalf},22 ${CX + bulbHalf},22 ${CX + beamProfile.coneHalfW},${coneBottomY} ${CX - beamProfile.coneHalfW},${coneBottomY}" fill="rgba(245,196,81,0.08)"/>`);
+  parts.push(`<polygon points="${CX - coreHalf - 4},22 ${CX + coreHalf + 4},22 ${CX + midHalf},${coneBottomY - 10} ${CX - midHalf},${coneBottomY - 10}" fill="rgba(245,196,81,0.12)"/>`);
+  parts.push(`<polygon points="${CX - coreHalf + 2},22 ${CX + coreHalf - 2},22 ${CX + innerHalf},${coneBottomY - 20} ${CX - innerHalf},${coneBottomY - 20}" fill="rgba(255,235,148,0.10)"/>`);
+  for (let sy = 36; sy < coneBottomY - 8; sy += 12) {
+    const tFrac = (sy - 22) / Math.max(coneBottomY - 22, 1);
+    const halfW = Math.round(bulbHalf * 0.85 + tFrac * (beamProfile.coneHalfW * 0.78));
+    parts.push(`<rect x="${CX - halfW}" y="${sy}" width="${halfW * 2}" height="2" fill="rgba(255,235,148,0.045)"/>`);
+  }
+  parts.push(`</g>`);
 
-    // Drifting pixel dust motes inside each beam
-    const dustOffsets = [
-      [-0.28, 76, 3, 0.0], [0.22, 96, 4, 0.5], [-0.10, 126, 3, 1.0], [0.34, 148, 3, 1.4],
-      [-0.42, 166, 4, 1.9], [0.12, 60, 3, 2.3], [-0.18, 184, 3, 2.8], [0.28, 118, 3, 3.1],
-    ];
-    dustOffsets.slice(0, slot.dustCount).forEach(([rxFrac, dy, sz, delay]) => {
-      const dx = Math.round(sx + rxFrac * slot.coneHalfW);
-      const dly = (delay + sIdx * 0.45).toFixed(2);
-      parts.push(`<rect class="dust-fall" style="animation-delay:${dly}s" x="${dx}" y="${dy}" width="${sz}" height="${sz}" fill="#ffe484" opacity="0.7"/>`);
-    });
-
-    // Illuminated concentric pixel stage floor
-    parts.push(`<ellipse cx="${sx}" cy="${floorY + 2}" rx="${slot.floorRx}" ry="${slot.floorRy}" fill="rgba(245,196,81,0.07)" stroke="#6e5318" stroke-width="2" stroke-dasharray="6 6"/>`);
-    parts.push(`<ellipse class="ring-pulse" cx="${sx}" cy="${floorY}" rx="${Math.round(slot.floorRx * 0.73)}" ry="${Math.round(slot.floorRy * 0.68)}" fill="rgba(245,196,81,0.14)" stroke="#f5c451" stroke-width="2"/>`);
-    parts.push(`<ellipse cx="${sx}" cy="${floorY - 2}" rx="${Math.round(slot.floorRx * 0.44)}" ry="${Math.round(slot.floorRy * 0.41)}" fill="rgba(255,235,148,0.23)"/>`);
+  // Drifting pixel dust motes distributed proportionally across the beam width
+  const dustSpecs = [
+    [-0.28, 72, 3, 0.0], [0.22, 92, 4, 0.4], [-0.10, 122, 3, 0.9], [0.36, 146, 3, 1.3],
+    [-0.44, 164, 4, 1.8], [0.12, 56, 3, 2.2], [-0.20, 184, 3, 2.7], [0.28, 114, 3, 3.0],
+    [-0.56, 134, 3, 0.6], [0.54, 158, 4, 1.5], [-0.36, 98, 3, 2.0], [0.46, 108, 3, 2.5],
+    [-0.62, 178, 3, 1.1], [0.62, 182, 3, 2.9],
+  ];
+  dustSpecs.slice(0, beamProfile.dustCount).forEach(([rxFrac, dy, sz, delay]) => {
+    const dx = Math.round(CX + rxFrac * beamProfile.coneHalfW);
+    parts.push(`<rect class="dust-fall" style="animation-delay:${delay}s" x="${dx}" y="${dy}" width="${sz}" height="${sz}" fill="#ffe484" opacity="0.68"/>`);
   });
+
+  // Illuminated concentric pixel stage floor ("THE SPOT")
+  parts.push(`<ellipse cx="${CX}" cy="${beamProfile.floorY + 2}" rx="${beamProfile.floorRx}" ry="${beamProfile.floorRy}" fill="rgba(245,196,81,0.07)" stroke="#6e5318" stroke-width="2" stroke-dasharray="6 6"/>`);
+  parts.push(`<ellipse class="ring-pulse" cx="${CX}" cy="${beamProfile.floorY}" rx="${Math.round(beamProfile.floorRx * 0.76)}" ry="${Math.round(beamProfile.floorRy * 0.72)}" fill="rgba(245,196,81,0.14)" stroke="#f5c451" stroke-width="2"/>`);
+  parts.push(`<ellipse cx="${CX}" cy="${beamProfile.floorY - 2}" rx="${Math.round(beamProfile.floorRx * 0.48)}" ry="${Math.round(beamProfile.floorRy * 0.44)}" fill="rgba(255,235,148,0.22)"/>`);
 
   // Handoff pixel beams + flying 8-bit envelope + arrival pixel sparkle
   const inReplay = REPLAY_IDX >= 0;
@@ -982,42 +996,42 @@ function renderArena(){
     }
   });
 
-  // Render Pixel RPG Persona Characters
-  rolesList.forEach(r => {
+  // Render Pixel RPG Persona Characters (back-to-front by Y so front row cleanly overlaps back row if needed)
+  const orderedRoles = rolesList.slice().sort((a, b) => ((pos[a.id] && pos[a.id].y) || 0) - ((pos[b.id] && pos[b.id].y) || 0));
+  orderedRoles.forEach(r => {
     const p = pos[r.id];
     if (!p) return;
     const isSelected = r.id === SELECTED_ROLE;
     const isSpot = p.isSpot;
-    const isOverflowDuty = Boolean(p.overflowDuty);
     const isDormant = r.status === "dormant";
     const accent = r.accent || "#38e8ff";
     const dName = displayName(r);
-    const pxSize = isSpot ? (p.pxSize || 5) : (isDormant ? 3 : 4);
+    const pxSize = p.pxSize || (isSpot ? 5 : (isDormant ? 3 : 4));
     const spriteH = 14 * pxSize;
-    const spotEntry = mainSpotMap[r.id] || overflowDutyMap[r.id] || null;
+    const spotEntry = mainSpotMap[r.id] || null;
 
     parts.push(`<g class="node-group ${isSpot && spotChanged ? "spot-enter" : ""}" data-role="${esc(r.id)}">`);
 
     if (isSpot) {
-      parts.push(`<ellipse cx="${p.x}" cy="${p.y + spriteH/2 + 4}" rx="${pxSize === 5 ? 34 : 28}" ry="${pxSize === 5 ? 9 : 7}" fill="#000" opacity="0.62"/>`);
-      const curDelay = p.slotIdx ? `style="animation-delay:${(p.slotIdx * 0.24).toFixed(2)}s"` : "";
+      const shRx = pxSize === 5 ? 34 : (pxSize === 4 ? 26 : 20);
+      const shRy = pxSize === 5 ? 9 : (pxSize === 4 ? 7 : 5);
+      const curW = pxSize === 3 ? 6 : 8;
+      const curTop = p.y - spriteH / 2 - (pxSize === 3 ? 16 : 20);
+      const curTip = p.y - spriteH / 2 - (pxSize === 3 ? 8 : 9);
+      parts.push(`<ellipse cx="${p.x}" cy="${p.y + spriteH/2 + 4}" rx="${shRx}" ry="${shRy}" fill="#000" opacity="0.58"/>`);
+      const curDelay = p.slotIdx ? `style="animation-delay:${(p.slotIdx * 0.22).toFixed(2)}s"` : "";
       parts.push(`<g class="cursor-bob" ${curDelay}>
-        <polygon points="${p.x-8},${p.y - spriteH/2 - 20} ${p.x+8},${p.y - spriteH/2 - 20} ${p.x},${p.y - spriteH/2 - 9}" fill="#f5c451" stroke="#000" stroke-width="2"/>
+        <polygon points="${p.x - curW},${curTop} ${p.x + curW},${curTop} ${p.x},${curTip}" fill="#f5c451" stroke="#000" stroke-width="2"/>
       </g>`);
-    } else if (isOverflowDuty) {
-      // 4+ high-concurrency on-duty role: golden pulsing duty halo + golden pedestal
-      parts.push(`<ellipse class="ring-pulse" cx="${p.x}" cy="${p.y + spriteH/2 + 2}" rx="42" ry="13" fill="rgba(245,196,81,0.16)" stroke="#f5c451" stroke-width="2"/>`);
-      parts.push(`<rect class="plate" x="${p.x - 32}" y="${p.y + spriteH/2 - 4}" width="64" height="12" fill="#1d1709" stroke="${isSelected ? "#ffffff" : "#f5c451"}" stroke-width="2"/>`);
-      parts.push(`<rect x="${p.x - 29}" y="${p.y + spriteH/2 + 8}" width="64" height="3" fill="#000"/>`);
     } else {
-      const pedW = isDormant ? 48 : 64;
-      parts.push(`<rect class="plate" x="${p.x - pedW/2}" y="${p.y + spriteH/2 - 4}" width="${pedW}" height="12" fill="#0d1324" stroke="${isSelected ? "#ffffff" : (isDormant ? "#2d3752" : accent)}" stroke-width="2"/>`);
-      parts.push(`<rect x="${p.x - pedW/2 + 3}" y="${p.y + spriteH/2 + 8}" width="${pedW}" height="3" fill="#000"/>`);
+      const pedW = pxSize === 3 ? 48 : 64;
+      parts.push(`<rect class="plate" x="${p.x - pedW/2}" y="${p.y + spriteH/2 - 4}" width="${pedW}" height="11" fill="#0d1324" stroke="${isSelected ? "#ffffff" : (isDormant ? "#2d3752" : accent)}" stroke-width="2"/>`);
+      parts.push(`<rect x="${p.x - pedW/2 + 3}" y="${p.y + spriteH/2 + 7}" width="${pedW}" height="3" fill="#000"/>`);
     }
 
     // Active handoff target sparkle!
     if (r.id === activeReceiver && !isSpot) {
-      const sx = p.x + 28, sy = p.y - 24;
+      const sx = p.x + 24, sy = p.y - 20;
       parts.push(`<g class="spark-twinkle">
         <rect x="${sx-1}" y="${sy-6}" width="3" height="13" fill="#ffe484"/>
         <rect x="${sx-6}" y="${sy-1}" width="13" height="3" fill="#ffe484"/>
@@ -1025,13 +1039,12 @@ function renderArena(){
     }
 
     // Character pixel sprite (2-frame blink/glint + bobbing!)
-    const isAnimatedDuty = isSpot || isOverflowDuty;
-    const bobClass = isAnimatedDuty ? "hero-bob" : (isDormant ? "" : "idle-bob");
+    const bobClass = isSpot ? "hero-bob" : (isDormant ? "" : "idle-bob");
     const bobDelay = isSpot
-      ? (p.slotIdx ? `style="animation-delay:${(p.slotIdx * 0.28).toFixed(2)}s"` : "")
+      ? (p.slotIdx ? `style="animation-delay:${(p.slotIdx * 0.25).toFixed(2)}s"` : "")
       : (!isDormant ? `style="animation-delay:${((p.idx || 0) * 0.55).toFixed(2)}s"` : "");
     parts.push(`<g class="${bobClass}" ${bobDelay}>`);
-    parts.push(renderPixelSprite(r, p.x, p.y, pxSize, isDormant, isAnimatedDuty));
+    parts.push(renderPixelSprite(r, p.x, p.y, pxSize, isDormant, isSpot));
     parts.push(`</g>`);
 
     // Dual staggered floating z / Z pixels for sleeping personas
@@ -1041,16 +1054,13 @@ function renderArena(){
     }
 
     // Minimalist nameplate
-    const labelY = p.y + spriteH/2 + 24;
-    const nameW = Math.max(66, dName.length * 9 + 22);
+    const labelY = p.y + spriteH / 2 + (isSpot && pxSize === 3 ? 17 : 23);
+    const nameW = Math.max(pxSize === 3 ? 56 : 66, dName.length * 9 + 20);
     if (!isSpot) {
-      const borderCol = isSelected ? "#fff" : (isOverflowDuty ? "#f5c451" : "#283454");
-      parts.push(`<rect x="${p.x - nameW/2}" y="${labelY - 12}" width="${nameW}" height="18" fill="${isOverflowDuty ? "#1b1508" : "#090d1a"}" stroke="${borderCol}" stroke-width="1.5"/>`);
-      parts.push(`<text x="${p.x}" y="${labelY + 1}" text-anchor="middle" fill="${isDormant ? "#7c8ba8" : (isOverflowDuty ? "#ffe484" : "#eef2ff")}" font-size="11" font-family="ui-monospace,monospace" font-weight="800">${esc(dName)}</text>`);
-      if (isOverflowDuty && spotEntry) {
-        parts.push(`<text x="${p.x}" y="${labelY + 17}" text-anchor="middle" fill="#ffe484" font-size="10.5" font-family="ui-monospace,monospace" font-weight="700">${spotEntry.estimated_tokens} tok</text>`);
-      } else if (!isDormant) {
-        const sy = labelY + 15;
+      parts.push(`<rect x="${p.x - nameW/2}" y="${labelY - 12}" width="${nameW}" height="18" fill="#090d1a" stroke="${isSelected ? "#fff" : "#283454"}" stroke-width="1.5"/>`);
+      parts.push(`<text x="${p.x}" y="${labelY + 1}" text-anchor="middle" fill="${isDormant ? "#7c8ba8" : "#eef2ff"}" font-size="11" font-family="ui-monospace,monospace" font-weight="800">${esc(dName)}</text>`);
+      if (!isDormant) {
+        const sy = labelY + 14;
         parts.push(`<text x="${p.x - 16}" y="${sy + 3}" text-anchor="end" fill="#8f9db8" font-size="10" font-family="ui-monospace,monospace" font-weight="700">${r.private_memories}</text>`);
         parts.push(renderPixelIconGroup("brain", p.x - 8, sy, 1));
         parts.push(`<text x="${p.x + 11}" y="${sy + 3}" text-anchor="end" fill="#8f9db8" font-size="10" font-family="ui-monospace,monospace" font-weight="700">${r.shared_memories + r.public_memories}</text>`);
@@ -1058,11 +1068,14 @@ function renderArena(){
       }
     } else {
       const tokVal = spotEntry ? spotEntry.estimated_tokens : sp.estimated_tokens;
+      const nameFs = pxSize === 5 ? 14.5 : (pxSize === 4 ? 13 : 11.5);
+      const tokFs = pxSize === 3 ? 10 : 11;
+      const tokGap = pxSize === 3 ? 14 : 18;
       if (spotCount > 1 && isSelected) {
-        parts.push(`<rect x="${p.x - nameW/2 - 4}" y="${labelY - 13}" width="${nameW + 8}" height="20" fill="rgba(9,13,26,0.82)" stroke="#ffffff" stroke-width="1.5"/>`);
+        parts.push(`<rect x="${p.x - nameW/2 - 3}" y="${labelY - 12}" width="${nameW + 6}" height="18" fill="rgba(9,13,26,0.84)" stroke="#ffffff" stroke-width="1.5"/>`);
       }
-      parts.push(`<text x="${p.x}" y="${labelY + 2}" text-anchor="middle" fill="#ffffff" font-size="${pxSize === 5 ? 14.5 : 13}" font-family="ui-monospace,monospace" font-weight="800">${esc(dName)}</text>`);
-      parts.push(`<text x="${p.x}" y="${labelY + 19}" text-anchor="middle" fill="#ffe484" font-size="11" font-family="ui-monospace,monospace" font-weight="700">${tokVal} tok</text>`);
+      parts.push(`<text x="${p.x}" y="${labelY + 1}" text-anchor="middle" fill="#ffffff" font-size="${nameFs}" font-family="ui-monospace,monospace" font-weight="800">${esc(dName)}</text>`);
+      parts.push(`<text x="${p.x}" y="${labelY + tokGap}" text-anchor="middle" fill="#ffe484" font-size="${tokFs}" font-family="ui-monospace,monospace" font-weight="700">${tokVal} tok</text>`);
     }
 
     parts.push(`</g>`);
