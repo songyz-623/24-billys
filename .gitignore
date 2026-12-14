@@ -1,4 +1,9 @@
 __pycache__/
 *.py[cod]
-.billy/
 .DS_Store
+
+# 24 Billys: keep local SQLite DB, locks & runtime private; share clean role cards & config
+.billy/*
+!.billy/config.json
+!.billy/roles/
+!.billy/roles/*.md

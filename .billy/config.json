@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "lang": "zh-CN",
+  "split_mode": "ask",
+  "style": "balanced",
+  "brief_budget_tokens": 2500,
+  "max_active_roles": 0,
+  "consolidate_threshold": 50,
+  "spotlight_timeout_minutes": 30
+}

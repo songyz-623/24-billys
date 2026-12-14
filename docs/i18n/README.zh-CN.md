@@ -44,6 +44,8 @@ billy ui
 billy ui --stop
 ```
 
+> **Built with 24 Billys**：本仓库自身也使用 24 Billys 组建的专属角色团队协作迭代（角色卡见 [`.billy/roles/`](../../.billy/roles/) · [项目团队花名册](../TEAM.md)），本地 SQLite 数据库自动忽略，绝不影响外部安装。
+
 ---
 
 ## 30 秒快速上手（安装与升级）

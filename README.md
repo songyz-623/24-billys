@@ -44,6 +44,8 @@ billy ui
 billy ui --stop
 ```
 
+> **Built with 24 Billys:** This repository dogfoods its own specialist team ([`.billy/roles/`](.billy/roles/) · [live team roster](docs/TEAM.md)) — local SQLite DB stays gitignored while clean role cards stay inspectable.
+
 ---
 
 ## 30-Second Quick Start
