@@ -20,6 +20,7 @@ from typing import Callable
 import handoffs
 import roles
 import scope
+import session_viewer
 import store
 import ui_state
 
@@ -287,12 +288,65 @@ svg#arena{width:100%;height:100%;max-height:480px;display:block;user-select:none
   background:#0a1020;border:1px solid var(--border-light);color:var(--cyan);white-space:nowrap;
 }
 .host-dot{width:6px;height:6px;display:inline-block;flex-shrink:0;}
+.sid-wrap{display:inline-flex;align-items:center;gap:2px;}
 .sid-pill{
   cursor:pointer;display:inline-flex;align-items:center;gap:4px;padding:1px 6px;
   font-family:var(--px-font);font-size:10px;background:#090f1d;
-  border:1px solid var(--border);color:#a7b8d8;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  border:1px solid var(--border);color:#a7b8d8;max-width:175px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
-.sid-pill:hover{border-color:var(--cyan);color:#fff;}
+.sid-pill:hover{border-color:var(--gold);color:#ffe484;background:#1a150a;}
+.sid-copy{
+  cursor:pointer;display:inline-flex;align-items:center;justify-content:center;
+  padding:1px 4px;font-family:var(--px-font);font-size:10px;background:#090f1d;
+  border:1px solid var(--border);color:var(--dim);
+}
+.sid-copy:hover{border-color:var(--cyan);color:var(--cyan);}
+.sess-row{
+  cursor:pointer;background:#070b15;border:1px solid var(--border);padding:7px 9px;
+  display:flex;flex-direction:column;gap:4px;
+}
+.sess-row:hover{border-color:var(--gold);background:#0c1120;}
+
+/* Session Detail Modal */
+.modal-backdrop{
+  position:fixed;inset:0;z-index:80;background:rgba(4,6,12,.82);
+  display:none;align-items:center;justify-content:center;padding:18px;
+}
+.modal-backdrop.open{display:flex;}
+.modal-box{
+  width:min(760px,100%);max-height:84vh;background:var(--panel);
+  border:2px solid var(--gold);box-shadow:8px 8px 0 #000;
+  display:flex;flex-direction:column;overflow:hidden;
+}
+.modal-head{
+  padding:10px 14px;background:#0a0f1d;border-bottom:2px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+}
+.modal-title{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap;}
+.modal-sid{font-family:var(--px-font);font-size:11.5px;color:#e2e8f0;word-break:break-all;}
+.modal-tabs{display:flex;gap:6px;padding:0 14px;background:#0b101d;border-bottom:2px solid var(--border);}
+.modal-tab{
+  cursor:pointer;padding:8px 10px;font-family:var(--px-font);font-size:11.5px;font-weight:700;
+  color:var(--muted);border-bottom:3px solid transparent;display:flex;align-items:center;gap:6px;
+}
+.modal-tab:hover{color:var(--text);}
+.modal-tab.active{color:var(--gold);border-bottom-color:var(--gold);}
+.modal-body{flex:1;overflow-y:auto;padding:13px 14px;display:flex;flex-direction:column;gap:10px;}
+.chat-msg{
+  background:#070b15;border:2px solid var(--border);padding:9px 11px;
+  display:flex;flex-direction:column;gap:5px;
+}
+.chat-msg.user{border-left:4px solid var(--gold);background:#12100a;}
+.chat-msg.assistant{border-left:4px solid var(--cyan);background:#08101c;}
+.chat-meta{display:flex;align-items:center;justify-content:space-between;font-family:var(--px-font);font-size:10px;color:var(--muted);}
+.chat-role{font-weight:800;text-transform:uppercase;}
+.chat-msg.user .chat-role{color:var(--gold);}
+.chat-msg.assistant .chat-role{color:var(--cyan);}
+.chat-text{font-size:12.5px;line-height:1.55;color:#eef2ff;white-space:pre-wrap;word-break:break-word;}
+.modal-note{
+  padding:9px 11px;background:#0a1324;border:1px dashed var(--border-light);
+  font-size:12px;line-height:1.5;color:var(--muted);
+}
 .role-link{
   cursor:pointer;color:var(--text);background:none;border:none;padding:0;
   font:inherit;text-decoration:underline;text-decoration-color:rgba(245,196,81,.45);text-underline-offset:2px;
@@ -304,11 +358,6 @@ svg#arena{width:100%;height:100%;max-height:480px;display:block;user-select:none
 }
 .skill-detail code{font-family:var(--px-font);font-size:10.5px;color:var(--muted);word-break:break-all;}
 .sess-list{display:flex;flex-direction:column;gap:7px;margin-top:6px;}
-.sess-row{
-  background:#070b15;border:1px solid var(--border);padding:7px 9px;
-  display:flex;flex-direction:column;gap:4px;
-}
-.sess-row:hover{border-color:var(--border-light);}
 .sess-top{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;}
 .sess-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
 .sess-sum{font-size:11.5px;color:#cfd9f0;line-height:1.4;}
@@ -441,6 +490,19 @@ svg#arena{width:100%;height:100%;max-height:480px;display:block;user-select:none
     <div id="panel-body" class="panel-body"></div>
   </aside>
 </main>
+<div id="sess-modal" class="modal-backdrop" role="dialog" aria-modal="true">
+  <div class="modal-box">
+    <div class="modal-head">
+      <div id="modal-title" class="modal-title"></div>
+      <div style="display:flex;align-items:center;gap:6px">
+        <button type="button" id="modal-copy-btn" class="mini-btn">⧉ Copy</button>
+        <button type="button" id="modal-close-btn" class="mini-btn warn">✕</button>
+      </div>
+    </div>
+    <div id="modal-tabs" class="modal-tabs"></div>
+    <div id="modal-body" class="modal-body"></div>
+  </div>
+</div>
 <div id="toast" class="toast"></div>
 
 <script>
@@ -463,6 +525,9 @@ let SHOW_DONE_BEAMS = false;
 let EXPANDED_HO_IDS = new Set();
 let SELECTED_SKILL_KEY = "";
 let TOAST_TIMER = null;
+let MODAL_DATA = null;
+let MODAL_TAB = "transcript";
+let MODAL_LOADING = false;
 
 function showToast(msg){
   const el = document.getElementById("toast");
@@ -503,9 +568,191 @@ function renderHostBadge(host, label, color){
   const txt = label || host || "CLI";
   return `<span class="host-badge" style="border-color:${esc(col)};color:${esc(col)}"><span class="host-dot" style="background:${esc(col)}"></span>${esc(txt)}</span>`;
 }
-function renderSidPill(sid){
+function renderSidPill(sid, host){
   if (!sid) return "";
-  return `<button type="button" class="sid-pill" data-copy="${esc(sid)}" title="${esc(sid)}">SID:${esc(shortSid(sid))}</button>`;
+  return `<span class="sid-wrap"><button type="button" class="sid-pill" data-open-sid="${esc(sid)}" data-open-host="${esc(host || "")}" title="${esc(sid)}">SID:${esc(shortSid(sid))}</button><button type="button" class="sid-copy" data-copy="${esc(sid)}" title="Copy ${esc(sid)}">⧉</button></span>`;
+}
+function closeSessionModal(){
+  const m = document.getElementById("sess-modal");
+  if (m) m.classList.remove("open");
+  MODAL_DATA = null;
+  MODAL_LOADING = false;
+}
+function buildLocalSessionDetail(sid, host){
+  const mems = visibleMemoriesFor(SELECTED_ROLE).filter(m => m.source_sid === sid);
+  const isolated = (STATE.memories || []).filter(m => m.source_sid === sid && !mems.some(x => x.id === m.id)).length;
+  const hos = (STATE.handoffs || []).filter(h => h.source_sid === sid);
+  let resolvedHost = host || "cli", hLabel = "CLI", hColor = "#8f9db8";
+  const allRoles = STATE.roles || [];
+  for (const r of allRoles) {
+    const found = (r.sessions || []).find(s => s.sid === sid);
+    if (found) { resolvedHost = found.host; hLabel = found.host_label; hColor = found.host_color; break; }
+  }
+  return {
+    sid,
+    host: resolvedHost,
+    host_label: hLabel,
+    host_color: hColor,
+    turns: [],
+    actions: [],
+    growth: [],
+    memories: mems,
+    isolated_memories: isolated,
+    handoffs: hos,
+    transcript: { status: "unavailable", source: resolvedHost, messages: [], truncated: false, total_messages: 0 },
+  };
+}
+function renderSessionModal(){
+  const modal = document.getElementById("sess-modal");
+  const titleEl = document.getElementById("modal-title");
+  const tabsEl = document.getElementById("modal-tabs");
+  const bodyEl = document.getElementById("modal-body");
+  if (!modal || !titleEl || !tabsEl || !bodyEl) return;
+  if (MODAL_LOADING) {
+    modal.classList.add("open");
+    tabsEl.innerHTML = "";
+    bodyEl.innerHTML = `<div class="modal-note">${esc(t("loading"))}</div>`;
+    return;
+  }
+  if (!MODAL_DATA) return;
+  const d = MODAL_DATA;
+  modal.classList.add("open");
+  titleEl.innerHTML = `${renderHostBadge(d.host, d.host_label, d.host_color)}<span class="modal-sid">${esc(d.sid)}</span>`;
+  const copyBtn = document.getElementById("modal-copy-btn");
+  if (copyBtn) copyBtn.onclick = () => copyText(d.sid);
+
+  const tr = d.transcript || { status: "unavailable", messages: [] };
+  const msgCount = (tr.messages || []).length;
+  const billyCount = (d.turns || []).length + (d.actions || []).length + (d.memories || []).length + (d.handoffs || []).length;
+
+  tabsEl.innerHTML = `
+    <div class="modal-tab ${MODAL_TAB === "transcript" ? "active" : ""}" data-mtab="transcript"><span>${esc(t("tab_transcript"))}</span><span class="tab-cnt">${msgCount}</span></div>
+    <div class="modal-tab ${MODAL_TAB === "billy" ? "active" : ""}" data-mtab="billy"><span>${esc(t("tab_billy_rec"))}</span><span class="tab-cnt">${billyCount}</span></div>`;
+  tabsEl.querySelectorAll("[data-mtab]").forEach(el => {
+    el.onclick = () => { MODAL_TAB = el.dataset.mtab; renderSessionModal(); };
+  });
+
+  if (MODAL_TAB === "transcript") {
+    if (tr.status === "available" && msgCount > 0) {
+      const hdr = `<div class="prov-row" style="border-top:none;padding-top:0;margin-top:0">
+        <span class="prov">${esc(tr.path || tr.source || "")}</span>
+        ${tr.truncated ? `<span class="prov">${msgCount} / ${tr.total_messages}</span>` : ""}
+      </div>`;
+      const msgs = tr.messages.map(m => `
+        <div class="chat-msg ${m.role === "user" ? "user" : "assistant"}">
+          <div class="chat-meta">
+            <span class="chat-role">${esc(m.role === "user" ? "USER" : (d.host_label || "AGENT"))}</span>
+            <span>${esc((m.ts || "").replace("T", " ").slice(0, 19))}</span>
+          </div>
+          <div class="chat-text">${esc(m.text)}</div>
+        </div>`).join("");
+      bodyEl.innerHTML = hdr + msgs;
+    } else {
+      bodyEl.innerHTML = `<div class="modal-note">
+        <div>${esc(t("no_transcript"))}</div>
+        <div style="margin-top:8px"><button type="button" class="px-btn gold" id="jump-billy-rec">${esc(t("tab_billy_rec"))} (${billyCount}) →</button></div>
+      </div>`;
+      const jb = document.getElementById("jump-billy-rec");
+      if (jb) jb.onclick = () => { MODAL_TAB = "billy"; renderSessionModal(); };
+    }
+    return;
+  }
+
+  // Billy Record tab inside modal
+  const sections = [];
+  if (d.actions && d.actions.length) {
+    sections.push(`<div class="card"><div class="sec-lbl">${esc(t("sess_actions"))} (${d.actions.length})</div>${d.actions.map(a => `
+      <div class="sess-row" style="cursor:default;margin-top:6px">
+        <div class="sess-top">
+          <button type="button" class="role-link" data-modal-role="${esc(a.role_id)}"><strong>${esc(a.role_name)}</strong></button>
+          <span class="prov">${esc(a.turn || "")}</span>
+        </div>
+        <div class="mem-body">${esc(a.action)}</div>
+        ${a.result ? `<div class="mem-cond">↳ ${esc(a.result)}</div>` : ""}
+      </div>`).join("")}</div>`);
+  } else if (d.turns && d.turns.length) {
+    sections.push(`<div class="card"><div class="sec-lbl">${esc(t("sess_turns"))} (${d.turns.length})</div>${d.turns.map(trItem => `
+      <div class="sess-row" style="cursor:default;margin-top:6px">
+        <div class="sess-top"><strong>${esc(trItem.topic || trItem.turn)}</strong><span class="badge ${trItem.state === "recorded" ? "done" : "pending"}">${esc(trItem.state)}</span></div>
+        ${trItem.outcome ? `<div class="mem-cond">↳ ${esc(trItem.outcome)}</div>` : ""}
+      </div>`).join("")}</div>`);
+  }
+
+  if (d.memories && d.memories.length) {
+    const visLabel = v => v === "private" ? t("priv") : (v === "shared" ? t("shared") : t("pub"));
+    sections.push(`<div class="card"><div class="sec-lbl">${esc(t("tab_memory"))} (${d.memories.length})</div>${d.memories.map(m => `
+      <div class="mem-card" style="margin-top:6px">
+        <div class="mem-top">
+          <div class="mem-meta">
+            <span class="imp">P${m.importance}</span>
+            <span class="vis ${esc(m.visibility)}">${esc(visLabel(m.visibility))}</span>
+            <span class="chip neutral" style="padding:1px 5px">${esc(m.category)}</span>
+          </div>
+          <button type="button" class="role-link prov" data-modal-role="${esc(m.owner)}">${esc(m.owner_name)}</button>
+        </div>
+        <div class="mem-body">${esc(m.conclusion)}</div>
+        ${m.conditions ? `<div class="mem-cond">↳ ${esc(m.conditions)}</div>` : ""}
+      </div>`).join("")}</div>`);
+  }
+  if (d.isolated_memories > 0) {
+    sections.push(`<div class="modal-note">${renderPixelIconHtml("brain", 2)} ${d.isolated_memories} ${esc(t("exclusive_walled"))}</div>`);
+  }
+
+  if (d.handoffs && d.handoffs.length) {
+    sections.push(`<div class="card"><div class="sec-lbl">${esc(t("tab_handoffs"))} (${d.handoffs.length})</div>${d.handoffs.map(h => `
+      <div class="ho-card" style="margin-top:6px">
+        <div class="ho-route">
+          <span>#${h.id} · <button type="button" class="role-link" data-modal-role="${esc(h.from_role)}">${esc(h.from_name)}</button> → <button type="button" class="role-link" data-modal-role="${esc(h.to_role)}">${esc(h.to_name)}</button></span>
+          <span class="badge ${esc(h.status)}">${esc(h.status)}</span>
+        </div>
+        <div class="mem-body"><strong>${esc(h.task_title)}</strong> — ${esc(h.summary)}</div>
+      </div>`).join("")}</div>`);
+  }
+
+  if (d.growth && d.growth.length) {
+    sections.push(`<div class="card"><div class="sec-lbl">${esc(t("sess_growth"))}</div><div class="chips">${d.growth.map(g =>
+      `<button type="button" class="chip neutral clickable" data-modal-role="${esc(g.role_id)}">${esc(g.role_name)} · ${esc(g.kind)}</button>`
+    ).join("")}</div></div>`);
+  }
+
+  bodyEl.innerHTML = sections.length ? sections.join("") : `<div class="modal-note">${esc(t("empty_sess"))}</div>`;
+  bodyEl.querySelectorAll("[data-modal-role]").forEach(el => {
+    el.onclick = () => {
+      const rid = el.dataset.modalRole;
+      closeSessionModal();
+      selectRole(rid, "persona");
+    };
+  });
+}
+async function openSessionModal(sid, host){
+  if (!sid) return;
+  const titleEl = document.getElementById("modal-title");
+  if (titleEl) titleEl.innerHTML = `<span class="modal-sid">${esc(sid)}</span>`;
+  if (!IS_LIVE || STATE.demo) {
+    MODAL_LOADING = false;
+    MODAL_DATA = buildLocalSessionDetail(sid, host);
+    MODAL_TAB = "billy";
+    renderSessionModal();
+    return;
+  }
+  MODAL_LOADING = true;
+  renderSessionModal();
+  try {
+    const qs = new URLSearchParams({ sid, reader: SELECTED_ROLE || "role_billy" });
+    if (host) qs.set("host", host);
+    const res = await fetch(`${API_BASE}/api/session?${qs.toString()}`, { cache: "no-store" });
+    if (res.ok) {
+      MODAL_DATA = await res.json();
+    } else {
+      MODAL_DATA = buildLocalSessionDetail(sid, host);
+    }
+  } catch (_) {
+    MODAL_DATA = buildLocalSessionDetail(sid, host);
+  }
+  MODAL_LOADING = false;
+  const hasMsgs = MODAL_DATA && MODAL_DATA.transcript && MODAL_DATA.transcript.status === "available" && (MODAL_DATA.transcript.messages || []).length > 0;
+  MODAL_TAB = hasMsgs ? "transcript" : "billy";
+  renderSessionModal();
 }
 function selectRole(roleId, openTab){
   if (!roleId) return;
@@ -1377,11 +1624,11 @@ function renderInspector(){
       if (s.memory_count) counts.push(`${s.memory_count} mem`);
       if (s.handoff_count) counts.push(`${s.handoff_count} ho`);
       if (!counts.length && s.sources && s.sources.length) counts.push(s.sources.join("·"));
-      return `<div class="sess-row">
+      return `<div class="sess-row" data-open-sid="${esc(s.sid)}" data-open-host="${esc(s.host || "")}">
         <div class="sess-top">
           <div class="sess-meta">
             ${renderHostBadge(s.host, s.host_label, s.host_color)}
-            ${renderSidPill(s.sid)}
+            ${renderSidPill(s.sid, s.host)}
           </div>
           ${s.memory_count > 0 ? `<button type="button" class="mini-btn" data-filter-sid="${esc(s.sid)}">${s.memory_count} mem →</button>` : ""}
         </div>
@@ -1441,8 +1688,12 @@ function renderInspector(){
     body.querySelectorAll("[data-copy]").forEach(el => {
       el.onclick = (ev) => { ev.stopPropagation(); copyText(el.dataset.copy); };
     });
+    body.querySelectorAll("[data-open-sid]").forEach(el => {
+      el.onclick = (ev) => { ev.stopPropagation(); openSessionModal(el.dataset.openSid, el.dataset.openHost); };
+    });
     body.querySelectorAll("[data-filter-sid]").forEach(el => {
-      el.onclick = () => {
+      el.onclick = (ev) => {
+        ev.stopPropagation();
         MEM_SID_FILTER = el.dataset.filterSid;
         MEM_FILTER = "all";
         MEM_QUERY = "";
@@ -1465,7 +1716,7 @@ function renderInspector(){
       const hasProv = Boolean(m.source_sid || (m.source_host && m.source_host !== "cli"));
       const provHtml = hasProv
         ? `<div class="prov-row">
-            <div class="sess-meta">${renderHostBadge(m.source_host, m.source_host_label, m.source_host_color)}${renderSidPill(m.source_sid)}</div>
+            <div class="sess-meta">${renderHostBadge(m.source_host, m.source_host_label, m.source_host_color)}${renderSidPill(m.source_sid, m.source_host)}</div>
             <span class="prov">${esc((m.updated_at || m.created_at || "").replace("T", " ").slice(0, 16))}</span>
           </div>`
         : "";
@@ -1542,6 +1793,9 @@ function renderInspector(){
     body.querySelectorAll("[data-copy]").forEach(el => {
       el.onclick = (ev) => { ev.stopPropagation(); copyText(el.dataset.copy); };
     });
+    body.querySelectorAll("[data-open-sid]").forEach(el => {
+      el.onclick = (ev) => { ev.stopPropagation(); openSessionModal(el.dataset.openSid, el.dataset.openHost); };
+    });
     return;
   }
 
@@ -1578,7 +1832,7 @@ function renderInspector(){
       ${expanded && h.deliverables && h.deliverables.length ? `<ul class="ho-list">${h.deliverables.map(x=>`<li><code>${esc(x)}</code></li>`).join("")}</ul>` : ""}
       ${expanded && h.risks && h.risks.length ? `<div class="sec-lbl" style="color:#ff9db0">${esc(t("risks"))}</div><ul class="ho-list">${h.risks.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>` : ""}
       ${expanded && h.next_action ? `<div class="mem-cond">→ ${esc(h.next_action)}</div>` : ""}
-      ${hasProv ? `<div class="prov-row"><div class="sess-meta">${renderHostBadge(h.source_host, h.source_host_label, h.source_host_color)}${renderSidPill(h.source_sid)}</div><span class="prov">${esc((h.created_at || "").replace("T", " ").slice(0, 16))}</span></div>` : ""}
+      ${hasProv ? `<div class="prov-row"><div class="sess-meta">${renderHostBadge(h.source_host, h.source_host_label, h.source_host_color)}${renderSidPill(h.source_sid, h.source_host)}</div><span class="prov">${esc((h.created_at || "").replace("T", " ").slice(0, 16))}</span></div>` : ""}
       ${(canMutate && isOpen) ? `<div class="ho-actions">
         <button type="button" class="mini-btn ok" data-ho-act="done" data-ho-id="${h.id}">✓ ${esc(t("mark_done"))}</button>
         <button type="button" class="mini-btn warn" data-ho-act="cancelled" data-ho-id="${h.id}">✕ ${esc(t("mark_cancel"))}</button>
@@ -1628,6 +1882,9 @@ function renderInspector(){
   });
   body.querySelectorAll("[data-copy]").forEach(el => {
     el.onclick = (ev) => { ev.stopPropagation(); copyText(el.dataset.copy); };
+  });
+  body.querySelectorAll("[data-open-sid]").forEach(el => {
+    el.onclick = (ev) => { ev.stopPropagation(); openSessionModal(el.dataset.openSid, el.dataset.openHost); };
   });
   body.querySelectorAll("[data-ev-role]").forEach(el => {
     el.onclick = () => {
@@ -1693,6 +1950,13 @@ document.getElementById("kpi-mem-card").onclick = () => {
   ACTIVE_TAB = "handoffs";
   renderInspector();
 };
+document.getElementById("modal-close-btn").onclick = closeSessionModal;
+document.getElementById("sess-modal").onclick = (ev) => {
+  if (ev.target && ev.target.id === "sess-modal") closeSessionModal();
+};
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape") closeSessionModal();
+});
 
 const QS = new URLSearchParams(window.location.search);
 if (QS.get("lang") && STATE.i18n && STATE.i18n[QS.get("lang")]) LANG = QS.get("lang");
@@ -1788,6 +2052,27 @@ def _read_json_body(handler: BaseHTTPRequestHandler) -> dict:
     if not isinstance(data, dict):
         raise ValueError("expected_json_object")
     return data
+
+
+def _load_session_detail(
+    ctx: scope.Scope,
+    sid: str,
+    host: str | None = None,
+    reader: str | None = None,
+    *,
+    include_transcript: bool = True,
+) -> dict:
+    with scope.locked(ctx.directory):
+        scope.materialize(ctx)
+        with store.database(ctx.directory) as db:
+            return session_viewer.session_detail(
+                ctx,
+                db,
+                sid,
+                host=host,
+                reader=reader,
+                include_transcript=include_transcript,
+            )
 
 
 def _hub_meta_path() -> Path:
@@ -1996,6 +2281,18 @@ def build_hub_server(
                 except scope.Error as exc:
                     self._send(json.dumps({"error": str(exc)}).encode("utf8"), "application/json; charset=utf-8", HTTPStatus.BAD_REQUEST)
                 return
+            if rest == "/api/session":
+                qs = urllib.parse.parse_qs(parsed.query)
+                sid = (qs.get("sid") or [""])[0]
+                host = (qs.get("host") or [None])[0]
+                reader = (qs.get("reader") or [None])[0]
+                try:
+                    result = _load_session_detail(ctx, sid, host=host, reader=reader, include_transcript=True)
+                    self._send(json.dumps(result, ensure_ascii=False).encode("utf8"), "application/json; charset=utf-8")
+                except scope.Error as exc:
+                    status = HTTPStatus.NOT_FOUND if str(exc) == "not_found" else HTTPStatus.BAD_REQUEST
+                    self._send(json.dumps({"error": str(exc)}).encode("utf8"), "application/json; charset=utf-8", status)
+                return
 
             self._send(b'{"error":"not_found"}', "application/json; charset=utf-8", HTTPStatus.NOT_FOUND)
 
@@ -2115,6 +2412,18 @@ def build_server(
                     self._send(json.dumps(result, ensure_ascii=False).encode("utf8"), "application/json; charset=utf-8")
                 except scope.Error as exc:
                     self._send(json.dumps({"error": str(exc)}).encode("utf8"), "application/json; charset=utf-8", HTTPStatus.BAD_REQUEST)
+                return
+            if parsed.path == "/api/session":
+                qs = urllib.parse.parse_qs(parsed.query)
+                sid = (qs.get("sid") or [""])[0]
+                host = (qs.get("host") or [None])[0]
+                reader = (qs.get("reader") or [None])[0]
+                try:
+                    result = _load_session_detail(ctx, sid, host=host, reader=reader, include_transcript=not demo)
+                    self._send(json.dumps(result, ensure_ascii=False).encode("utf8"), "application/json; charset=utf-8")
+                except scope.Error as exc:
+                    status = HTTPStatus.NOT_FOUND if str(exc) == "not_found" else HTTPStatus.BAD_REQUEST
+                    self._send(json.dumps({"error": str(exc)}).encode("utf8"), "application/json; charset=utf-8", status)
                 return
             self._send(b'{"error":"not_found"}', "application/json; charset=utf-8", HTTPStatus.NOT_FOUND)
 

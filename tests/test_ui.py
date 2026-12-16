@@ -5,6 +5,7 @@ import json
 import sys
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -417,3 +418,101 @@ class SpotlightUITests(BillyCase):
             server.shutdown()
             server.server_close()
             thread.join(timeout=2)
+
+    def test_session_detail_endpoint_rbac_and_local_transcripts(self):
+        import os
+        import tempfile
+
+        self.enable()
+        des = self.call("role.ensure", occupation="设计师", scope_do="UI specs")["id"]
+        eng = self.call("role.ensure", occupation="工程师", scope_do="API impl")["id"]
+        self.call(
+            "workflow.finish",
+            role=des,
+            task="Design modal",
+            outcome="Shipped session viewer modal",
+            to_role=eng,
+            deliverables=["ui_server.py"],
+            remember=["Designer private modal color note"],
+            remember_shared=["Public modal keyboard Esc contract"],
+            sid="sess_claude_modal_01",
+            turn="turn_m1",
+            host="claude-code",
+        )
+        self.call(
+            "memory.put",
+            owner=eng,
+            conclusion="Codex WAL indexing tip",
+            visibility="private",
+            importance=4,
+            source_sid="sess_codex_wal_02",
+            source_host="codex",
+        )
+
+        with tempfile.TemporaryDirectory(prefix="billy-transcripts-") as td:
+            td_path = Path(td)
+            claude_proj = td_path / "claude" / "proj-a"
+            claude_proj.mkdir(parents=True, exist_ok=True)
+            (claude_proj / "sess_claude_modal_01.jsonl").write_text(
+                "\n".join([
+                    json.dumps({"type": "user", "timestamp": "2026-12-16T01:00:00Z", "message": {"role": "user", "content": "请把会话弹窗也加上"}}),
+                    json.dumps({"type": "assistant", "timestamp": "2026-12-16T01:00:05Z", "message": {"role": "assistant", "content": [{"type": "text", "text": "好的，支持点开看原始对话和 Billy 记录。"}]}}),
+                ]) + "\n",
+                encoding="utf8",
+            )
+            codex_sess = td_path / "codex" / "sessions" / "2026" / "12" / "16"
+            codex_sess.mkdir(parents=True, exist_ok=True)
+            (codex_sess / "rollout-2026-12-16-sess_codex_wal_02.jsonl").write_text(
+                "\n".join([
+                    json.dumps({"type": "event_msg", "timestamp": "2026-12-16T02:00:00Z", "payload": {"type": "user_message", "message": "Check WAL mode"}}),
+                    json.dumps({"type": "response_item", "timestamp": "2026-12-16T02:00:03Z", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "WAL mode verified."}]}}),
+                ]) + "\n",
+                encoding="utf8",
+            )
+
+            old_env = {k: os.environ.get(k) for k in ("BILLY_CLAUDE_DIR", "BILLY_CODEX_DIR", "BILLY_CODEX_RPC_DISABLE")}
+            os.environ["BILLY_CLAUDE_DIR"] = str(td_path / "claude")
+            os.environ["BILLY_CODEX_DIR"] = str(td_path / "codex")
+            os.environ["BILLY_CODEX_RPC_DISABLE"] = "1"
+            try:
+                ctx = scope.resolve(cwd=self.cwd)
+                server, url = ui_server.build_server(ctx, bind_host="127.0.0.1", port=0, strict_port=True)
+                thread = threading.Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                try:
+                    # 1. Engineer views Designer's Claude Code session -> sees transcript + public mem + actions/handoff, NOT Designer private mem!
+                    with urllib.request.urlopen(url + f"/api/session?sid=sess_claude_modal_01&host=claude-code&reader={eng}") as resp:
+                        data = json.loads(resp.read().decode("utf8"))
+                    self.assertEqual(data["host"], "claude-code")
+                    self.assertEqual(data["host_label"], "Claude Code")
+                    self.assertEqual(len(data["actions"]), 1)
+                    self.assertEqual(len(data["handoffs"]), 1)
+                    self.assertEqual(len(data["memories"]), 1)
+                    self.assertIn("Esc contract", data["memories"][0]["conclusion"])
+                    self.assertEqual(data["isolated_memories"], 1)
+                    self.assertEqual(data["transcript"]["status"], "available")
+                    self.assertEqual(len(data["transcript"]["messages"]), 2)
+                    self.assertIn("请把会话弹窗也加上", data["transcript"]["messages"][0]["text"])
+
+                    # 2. Codex session loads local JSONL transcript cleanly
+                    with urllib.request.urlopen(url + f"/api/session?sid=sess_codex_wal_02&host=codex&reader={eng}") as resp:
+                        data2 = json.loads(resp.read().decode("utf8"))
+                    self.assertEqual(data2["transcript"]["status"], "available")
+                    self.assertEqual(len(data2["transcript"]["messages"]), 2)
+                    self.assertIn("WAL mode verified", data2["transcript"]["messages"][1]["text"])
+
+                    # 3. Unknown / path-traversal sid MUST return 404
+                    for bad_sid in ("nonexistent_sid", "../etc/passwd"):
+                        with self.assertRaises(urllib.error.HTTPError) as err:
+                            urllib.request.urlopen(url + f"/api/session?sid={urllib.parse.quote(bad_sid)}")
+                        self.assertEqual(err.exception.code, 404)
+                finally:
+                    server.shutdown()
+                    server.server_close()
+                    thread.join(timeout=2)
+            finally:
+                for k, v in old_env.items():
+                    if v is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = v
