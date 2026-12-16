@@ -338,11 +338,22 @@ svg#arena{width:100%;height:100%;max-height:480px;display:block;user-select:none
 }
 .chat-msg.user{border-left:4px solid var(--gold);background:#12100a;}
 .chat-msg.assistant{border-left:4px solid var(--cyan);background:#08101c;}
+.chat-msg.step{border-left:3px solid var(--violet);background:#090b16;padding:7px 10px;}
 .chat-meta{display:flex;align-items:center;justify-content:space-between;font-family:var(--px-font);font-size:10px;color:var(--muted);}
 .chat-role{font-weight:800;text-transform:uppercase;}
 .chat-msg.user .chat-role{color:var(--gold);}
 .chat-msg.assistant .chat-role{color:var(--cyan);}
+.chat-msg.step .chat-role{color:var(--violet);}
 .chat-text{font-size:12.5px;line-height:1.55;color:#eef2ff;white-space:pre-wrap;word-break:break-word;}
+.think-box{font-size:11.5px;color:var(--muted);background:#060912;border:1px dashed #263150;padding:4px 8px;}
+.think-box summary{cursor:pointer;font-family:var(--px-font);font-size:10.5px;color:#9eaed1;user-select:none;}
+.think-box pre{margin-top:5px;white-space:pre-wrap;word-break:break-word;font-family:var(--sans);font-size:11.5px;line-height:1.48;color:#b8c5e0;}
+.tool-list{display:flex;flex-direction:column;gap:4px;margin-top:2px;}
+.tool-item{display:flex;flex-direction:column;gap:3px;padding:4px 7px;background:#060a14;border:1px solid #1f2a47;}
+.tool-head{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;font-family:var(--px-font);font-size:10.5px;}
+.tool-name{color:var(--emerald);font-weight:800;white-space:nowrap;}
+.tool-detail{color:#cbd5e1;word-break:break-all;}
+.tool-body{margin-top:2px;padding:6px 8px;background:#0a1220;border-left:2px solid var(--emerald);font-size:12px;line-height:1.5;color:#e8f4ff;white-space:pre-wrap;word-break:break-word;}
 .modal-note{
   padding:9px 11px;background:#0a1324;border:1px dashed var(--border-light);
   font-size:12px;line-height:1.5;color:var(--muted);
@@ -685,14 +696,31 @@ function renderSessionModal(){
         <span class="prov">${esc(tr.path || tr.source || "")}</span>
         ${tr.truncated ? `<span class="prov">${msgCount} / ${tr.total_messages}</span>` : ""}
       </div>`;
-      const msgs = tr.messages.map(m => `
-        <div class="chat-msg ${m.role === "user" ? "user" : "assistant"}">
+      const msgs = tr.messages.map(m => {
+        const cls = m.role === "user" ? "user" : (m.role === "step" ? "step" : "assistant");
+        const roleLbl = m.role === "user"
+          ? (d.active_subagent ? "TASK / PROMPT" : "USER")
+          : (m.role === "step" ? "ACTION" : (d.host_label || "AGENT"));
+        const thinkHtml = m.thinking
+          ? `<details class="think-box"><summary>THINK: ${esc(m.thinking.split(/\n/)[0].slice(0, 78))}</summary><pre>${esc(m.thinking)}</pre></details>`
+          : "";
+        const toolsHtml = (m.tools && m.tools.length)
+          ? `<div class="tool-list">${m.tools.map(tc => `<div class="tool-item">
+              <div class="tool-head"><span class="tool-name">${esc(tc.name)}</span>${tc.detail ? `<span class="tool-detail">${esc(tc.detail)}</span>` : ""}</div>
+              ${tc.body ? `<div class="tool-body">${esc(tc.body)}</div>` : ""}
+            </div>`).join("")}</div>`
+          : "";
+        return `
+        <div class="chat-msg ${cls}">
           <div class="chat-meta">
-            <span class="chat-role">${esc(m.role === "user" ? "USER" : (d.host_label || "AGENT"))}</span>
+            <span class="chat-role">${esc(roleLbl)}</span>
             <span>${esc((m.ts || "").replace("T", " ").slice(0, 19))}</span>
           </div>
-          <div class="chat-text">${esc(m.text)}</div>
-        </div>`).join("");
+          ${thinkHtml}
+          ${toolsHtml}
+          ${m.text ? `<div class="chat-text">${esc(m.text)}</div>` : ""}
+        </div>`;
+      }).join("");
       bodyEl.innerHTML = hdr + msgs;
     } else {
       bodyEl.innerHTML = `<div class="modal-note">

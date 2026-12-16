@@ -16,13 +16,48 @@ import ui_state
 
 SAFE_SID_RE = re.compile(r"^[A-Za-z0-9._:@-]{1,128}$")
 BRIEF_ROLE_RE = re.compile(r"#\s*聚光灯简报\s*[·•]\s*([^\n(（]+)")
-UUID_RE = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I)
+USER_REQ_RE = re.compile(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", re.S)
+META_TAG_RE = re.compile(
+    r"<(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE|SYSTEM_MESSAGE)>.*?</(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE|SYSTEM_MESSAGE)>",
+    re.S,
+)
 MAX_TRANSCRIPT_BYTES = 8 * 1024 * 1024  # 8 MB safety ceiling per file
 MAX_SUBAGENTS = 30
+NOISE_TOOLS = {"update_focus"}
 
 
 def _is_safe_sid(sid: str) -> bool:
     return bool(sid and SAFE_SID_RE.fullmatch(sid) and ".." not in sid)
+
+
+def _unwrap_str(val) -> str:
+    """Decode JSON-quoted arg strings like '\"Backend Engineer\"' cleanly."""
+    if val is None:
+        return ""
+    if not isinstance(val, str):
+        try:
+            return json.dumps(val, ensure_ascii=False)
+        except (TypeError, ValueError):
+            return str(val)
+    s = val.strip()
+    if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
+        try:
+            decoded = json.loads(s)
+            if isinstance(decoded, str):
+                return decoded.strip()
+        except ValueError:
+            return s[1:-1].strip()
+    return s
+
+
+def _clean_user_prompt(text: str) -> str:
+    if not text:
+        return ""
+    m = USER_REQ_RE.search(text)
+    if m:
+        return m.group(1).strip()
+    cleaned = META_TAG_RE.sub("", text).strip()
+    return cleaned or text.strip()
 
 
 def _mtime_iso(path: Path) -> str:
@@ -53,6 +88,64 @@ def _first_preview(messages: list[dict]) -> tuple[str, str]:
             first_line = next((ln.strip() for ln in msg["text"].splitlines() if ln.strip()), "")
             return "", first_line[:90]
     return "", ""
+
+
+def _summarize_tool_call(name: str, args: dict | str | None) -> dict | None:
+    """Build a concise, readable summary entry for an agent tool invocation."""
+    clean_name = _unwrap_str(name)
+    if not clean_name or clean_name in NOISE_TOOLS:
+        return None
+    if isinstance(args, str) and args.strip().startswith("{"):
+        try:
+            args = json.loads(args)
+        except ValueError:
+            args = {"raw": args}
+    d = args if isinstance(args, dict) else {}
+
+    def _get(*keys: str) -> str:
+        for k in keys:
+            if k in d and d[k] is not None:
+                v = _unwrap_str(d[k])
+                if v:
+                    return v
+        return ""
+
+    detail = ""
+    body = ""
+    low = clean_name.lower()
+    if low in ("read_file", "write_file", "edit_file", "view_file", "write_to_file", "replace_file_content", "read", "write", "edit"):
+        path = _get("Path", "path", "file_path", "TargetFile", "AbsolutePath")
+        detail = path
+    elif low in ("run_command", "bash", "shell", "shell_command", "exec_command"):
+        summary = _get("toolSummary", "description")
+        cmd = _get("CommandLine", "command", "cmd")
+        if summary and cmd:
+            detail = f"{summary}: {cmd[:140]}"
+        else:
+            detail = (summary or cmd)[:160]
+    elif low in ("send_message",):
+        body = _get("Message", "message", "content")
+        rcpt = _get("Recipient", "recipient")
+        detail = f"→ {rcpt[:12]}" if rcpt else "→ parent"
+    elif low in ("invoke_subagent", "agent", "task", "spawn_agent"):
+        role_lbl = _get("Role", "role", "subagent_type", "agent_type", "description")
+        prompt = _get("Prompt", "prompt", "message")
+        detail = role_lbl or prompt[:100]
+    elif low in ("grep", "grep_search", "find_by_name", "glob", "search_web"):
+        detail = _get("query", "Query", "pattern", "Pattern", "SearchPath")[:140]
+    elif low in ("update_steps",):
+        detail = "progress checklist"
+    else:
+        for k in ("path", "Path", "query", "command", "title", "name", "description", "url", "raw"):
+            v = _get(k)
+            if v:
+                detail = v[:140]
+                break
+
+    entry = {"name": clean_name, "detail": detail[:220]}
+    if body:
+        entry["body"] = body[:2400]
+    return entry
 
 
 def _project_has_sid(ctx: scope.Scope, db, sid: str) -> bool:
@@ -128,22 +221,29 @@ def _extract_text_blocks(content) -> str:
     return ""
 
 
-def _clip_messages(messages: list[dict], max_messages: int, max_chars: int = 2400) -> tuple[list[dict], bool, int]:
+def _clip_messages(messages: list[dict], max_messages: int, max_chars: int = 2600) -> tuple[list[dict], bool, int]:
     total = len(messages)
     truncated = total > max_messages
     sliced = messages[-max_messages:] if truncated else messages
     out = []
     for msg in sliced:
         text = (msg.get("text") or "").strip()
-        if not text:
+        thinking = (msg.get("thinking") or "").strip()
+        tools = msg.get("tools") or []
+        if not text and not thinking and not tools:
             continue
         clipped = len(text) > max_chars
-        out.append({
+        item: dict = {
             "role": msg.get("role") or "assistant",
             "text": (text[:max_chars] + "…") if clipped else text,
             "ts": msg.get("ts") or "",
             "clipped": clipped,
-        })
+        }
+        if thinking:
+            item["thinking"] = (thinking[:900] + "…") if len(thinking) > 900 else thinking
+        if tools:
+            item["tools"] = tools[:12]
+        out.append(item)
     return out, truncated, total
 
 
@@ -213,10 +313,28 @@ def _parse_claude_jsonl(target: Path) -> list[dict]:
         role = msg.get("role") or etype
         if role not in ("user", "assistant"):
             continue
-        text = _extract_text_blocks(msg.get("content"))
-        if not text:
+        ts = str(obj.get("timestamp") or "")
+        content = msg.get("content")
+        text = _extract_text_blocks(content)
+        thinking = ""
+        tools: list[dict] = []
+        if isinstance(content, list):
+            think_parts = []
+            for block in content:
+                if not isinstance(block, dict):
+                    continue
+                btype = block.get("type")
+                if btype == "thinking" and isinstance(block.get("thinking"), str):
+                    think_parts.append(block["thinking"].strip())
+                elif btype == "tool_use":
+                    tc = _summarize_tool_call(block.get("name", ""), block.get("input"))
+                    if tc:
+                        tools.append(tc)
+            thinking = "\n".join(p for p in think_parts if p)
+        if not text and not thinking and not tools:
             continue
-        messages.append({"role": role, "text": text, "ts": str(obj.get("timestamp") or "")})
+        norm_role = role if text else "step"
+        messages.append({"role": norm_role, "text": text, "thinking": thinking, "tools": tools, "ts": ts})
     return messages
 
 
@@ -254,7 +372,7 @@ def _discover_claude_subagents(main_file: Path, base: Path) -> list[tuple[dict, 
             try:
                 mdata = json.loads(meta_file.read_text(encoding="utf8"))
                 if isinstance(mdata, dict):
-                    meta_label = str(mdata.get("role") or mdata.get("description") or mdata.get("agentType") or "").strip()
+                    meta_label = _unwrap_str(mdata.get("role") or mdata.get("description") or mdata.get("agentType") or "")
             except (OSError, ValueError):
                 pass
         msgs = _parse_claude_jsonl(p)
@@ -304,7 +422,7 @@ def _read_claude_code(sid: str, max_messages: int, subagent: str | None = None) 
 
 
 # ---------------------------------------------------------------------------
-# Codex adapter + subagent discovery (parent_thread_id in session_meta / spawn_agent)
+# Codex adapter + subagent discovery (parent_thread_id in session_meta)
 # ---------------------------------------------------------------------------
 
 def _parse_codex_jsonl(target: Path) -> list[dict]:
@@ -313,14 +431,19 @@ def _parse_codex_jsonl(target: Path) -> list[dict]:
         ts = str(obj.get("timestamp") or "")
         etype = obj.get("type")
         payload = obj.get("payload") if isinstance(obj.get("payload"), dict) else {}
-        if etype == "response_item" and payload.get("type") == "message":
+        ptype = payload.get("type")
+        if etype == "response_item" and ptype == "message":
             role = payload.get("role")
             if role in ("user", "assistant"):
                 text = _extract_text_blocks(payload.get("content"))
                 if text:
                     messages.append({"role": role, "text": text, "ts": ts})
-        elif etype == "event_msg" and payload.get("type") in ("user_message", "agent_message"):
-            role = "user" if payload.get("type") == "user_message" else "assistant"
+        elif etype == "response_item" and ptype in ("function_call", "custom_tool_call"):
+            tc = _summarize_tool_call(payload.get("name", ""), payload.get("arguments") or payload.get("input"))
+            if tc:
+                messages.append({"role": "step", "text": "", "tools": [tc], "ts": ts})
+        elif etype == "event_msg" and ptype in ("user_message", "agent_message"):
+            role = "user" if ptype == "user_message" else "assistant"
             text = _extract_text_blocks(payload.get("message") or payload.get("text") or payload.get("content"))
             if text:
                 messages.append({"role": role, "text": text, "ts": ts})
@@ -348,7 +471,6 @@ def _find_codex_file(sid: str, base: Path) -> Path | None:
 def _discover_codex_subagents(sid: str, main_file: Path, base: Path) -> list[tuple[dict, Path]]:
     found_map: dict[str, tuple[dict, Path]] = {}
 
-    # 1. Scan sibling & nearby session files whose session_meta.payload.source.subagent.thread_spawn.parent_thread_id == sid
     search_roots = []
     if main_file.parent.is_dir():
         search_roots.append(main_file.parent)
@@ -379,13 +501,13 @@ def _discover_codex_subagents(sid: str, main_file: Path, base: Path) -> list[tup
                 continue
             msgs = _parse_codex_jsonl(p)
             role_hint, preview = _first_preview(msgs)
-            meta_lbl = str(
+            meta_lbl = _unwrap_str(
                 spawn.get("agent_nickname")
                 or spawn.get("agent_role")
                 or pl.get("agent_nickname")
                 or pl.get("agent_role")
                 or ""
-            ).strip()
+            )
             label = role_hint or meta_lbl or child_id[:16]
             found_map[child_id] = (
                 {
@@ -465,22 +587,42 @@ def _read_codex(
 # Antigravity adapter + subagent discovery (invoke_subagent in transcript.jsonl)
 # ---------------------------------------------------------------------------
 
-def _parse_antigravity_jsonl(target: Path) -> list[dict]:
+def _parse_antigravity_jsonl(target: Path, *, initial_prompt: str = "") -> list[dict]:
     messages: list[dict] = []
+    has_user_msg = False
     for obj in _read_jsonl_lines(target):
         ts = str(obj.get("timestamp") or obj.get("created_at") or "")
-        role = (obj.get("role") or obj.get("author") or obj.get("type") or "").strip().lower()
-        if role in ("human", "user", "user_input", "user_message"):
-            norm_role = "user"
-        elif role in ("assistant", "model", "agent", "ai", "planner_response", "agent_message"):
-            norm_role = "assistant"
-        else:
+        raw_type = (obj.get("type") or "").strip().lower()
+        raw_role = (obj.get("role") or obj.get("author") or raw_type).strip().lower()
+        raw_src = (obj.get("source") or "").strip().lower()
+
+        if raw_role in ("human", "user", "user_input", "user_message", "subagent_input") or raw_src == "user_explicit":
+            text = _clean_user_prompt(_extract_text_blocks(obj.get("content") or obj.get("text") or obj.get("message")))
+            if text:
+                has_user_msg = True
+                messages.append({"role": "user", "text": text, "ts": ts})
             continue
-        text = _extract_text_blocks(
-            obj.get("content") or obj.get("text") or obj.get("message") or obj.get("parts")
-        )
-        if text:
-            messages.append({"role": norm_role, "text": text, "ts": ts})
+
+        if raw_role in ("assistant", "model", "agent", "ai", "planner_response", "agent_message"):
+            text = _extract_text_blocks(obj.get("content") or obj.get("text") or obj.get("message") or obj.get("parts"))
+            thinking = (obj.get("thinking") or "").strip() if isinstance(obj.get("thinking"), str) else ""
+            tools: list[dict] = []
+            raw_tcs = obj.get("tool_calls")
+            if isinstance(raw_tcs, list):
+                for tc in raw_tcs:
+                    if not isinstance(tc, dict):
+                        continue
+                    summary = _summarize_tool_call(tc.get("name", ""), tc.get("args") or tc.get("arguments"))
+                    if summary:
+                        tools.append(summary)
+            if not text and not thinking and not tools:
+                continue
+            # If this step has assistant reply text, show as assistant; otherwise show as an execution step
+            role = "assistant" if text else "step"
+            messages.append({"role": role, "text": text, "thinking": thinking, "tools": tools, "ts": ts})
+
+    if initial_prompt and not has_user_msg:
+        messages.insert(0, {"role": "user", "text": _clean_user_prompt(initial_prompt), "ts": ""})
     return messages
 
 
@@ -494,22 +636,21 @@ def _walk_json(node):
             yield from _walk_json(item)
 
 
-def _discover_antigravity_subagents(sid: str, main_file: Path, base: Path) -> list[tuple[dict, Path]]:
-    """Extract invoke_subagent child conversationIds referenced in main transcript.jsonl."""
-    call_roles_by_id: dict[str, str] = {}
-    pending_roles: list[str] = []
-    child_roles: dict[str, str] = {}
+def _discover_antigravity_subagents(sid: str, main_file: Path, base: Path) -> list[tuple[dict, Path, str]]:
+    """Extract invoke_subagent child conversationIds, roles, and initial prompts from main transcript.jsonl."""
+    call_meta_by_id: dict[str, tuple[str, str]] = {}
+    pending_calls: list[tuple[str, str]] = []
+    child_info: dict[str, tuple[str, str]] = {}
 
     for obj in _read_jsonl_lines(main_file):
         line_str = json.dumps(obj, ensure_ascii=False)
         if "invoke_subagent" not in line_str and "conversationId" not in line_str:
             continue
 
-        # 1. Inspect tool calls to capture Role / TypeName
         for node in _walk_json(obj):
             if not isinstance(node, dict):
                 continue
-            name = str(node.get("name") or node.get("tool_name") or node.get("function") or "")
+            name = _unwrap_str(node.get("name") or node.get("tool_name") or node.get("function") or "")
             args = node.get("args") or node.get("arguments") or node.get("input")
             if isinstance(args, str) and args.strip().startswith("{"):
                 try:
@@ -517,41 +658,45 @@ def _discover_antigravity_subagents(sid: str, main_file: Path, base: Path) -> li
                 except ValueError:
                     args = None
             if name == "invoke_subagent" and isinstance(args, dict):
-                r_lbl = str(args.get("Role") or args.get("role") or args.get("TypeName") or "").strip()
-                call_id = str(node.get("id") or node.get("tool_call_id") or "").strip()
-                if r_lbl:
-                    if call_id:
-                        call_roles_by_id[call_id] = r_lbl
-                    pending_roles.append(r_lbl)
+                r_lbl = _unwrap_str(args.get("Role") or args.get("role") or args.get("TypeName") or "")
+                prompt = _unwrap_str(args.get("Prompt") or args.get("prompt") or "")
+                call_id = _unwrap_str(node.get("id") or node.get("tool_call_id") or "")
+                if call_id:
+                    call_meta_by_id[call_id] = (r_lbl, prompt)
+                pending_calls.append((r_lbl, prompt))
 
-            # 2. Direct conversationId field in a dict (or embedded JSON string)
             cid = node.get("conversationId") or node.get("conversation_id")
+            if isinstance(cid, str):
+                cid = _unwrap_str(cid)
             if isinstance(cid, str) and cid != sid and _is_safe_sid(cid):
-                call_id = str(node.get("tool_call_id") or node.get("id") or "").strip()
-                lbl = call_roles_by_id.get(call_id) or str(node.get("Role") or node.get("role") or "")
-                if not lbl and pending_roles:
-                    lbl = pending_roles.pop(0)
-                child_roles.setdefault(cid, lbl)
+                call_id = _unwrap_str(node.get("tool_call_id") or node.get("id") or "")
+                lbl, prompt = call_meta_by_id.get(call_id, ("", ""))
+                if not lbl:
+                    lbl = _unwrap_str(node.get("Role") or node.get("role") or "")
+                if not lbl and not prompt and pending_calls:
+                    lbl, prompt = pending_calls.pop(0)
+                child_info.setdefault(cid, (lbl, prompt))
 
-            # 3. Tool output text containing `"conversationId": "<id>"`
             for field in ("output", "result", "text", "content"):
                 val = node.get(field)
                 if isinstance(val, str) and "conversationId" in val:
                     for m in re.finditer(r'"conversationId"\s*:\s*"([^"]+)"', val):
                         found_cid = m.group(1).strip()
                         if found_cid != sid and _is_safe_sid(found_cid):
-                            call_id = str(node.get("tool_call_id") or node.get("id") or "").strip()
-                            lbl = call_roles_by_id.get(call_id) or (pending_roles.pop(0) if pending_roles else "")
-                            child_roles.setdefault(found_cid, lbl)
+                            call_id = _unwrap_str(node.get("tool_call_id") or node.get("id") or "")
+                            lbl, prompt = call_meta_by_id.get(call_id, ("", ""))
+                            if not lbl and not prompt and pending_calls:
+                                lbl, prompt = pending_calls.pop(0)
+                            child_info.setdefault(found_cid, (lbl, prompt))
 
-    found: list[tuple[dict, Path]] = []
-    for cid, hint_lbl in list(child_roles.items())[:MAX_SUBAGENTS]:
+    found: list[tuple[dict, Path, str]] = []
+    for cid, (hint_lbl, prompt) in list(child_info.items())[:MAX_SUBAGENTS]:
         sub_path = base / cid / ".system_generated" / "logs" / "transcript.jsonl"
         if not sub_path.is_file() or not _safe_under(sub_path, base):
             continue
-        msgs = _parse_antigravity_jsonl(sub_path)
+        msgs = _parse_antigravity_jsonl(sub_path, initial_prompt=prompt)
         role_hint, preview = _first_preview(msgs)
-        label = role_hint or hint_lbl or cid[:14]
+        label = _unwrap_str(role_hint or hint_lbl or cid[:14])
         found.append((
             {
                 "id": cid,
@@ -562,6 +707,7 @@ def _discover_antigravity_subagents(sid: str, main_file: Path, base: Path) -> li
                 "updated_at": _mtime_iso(sub_path),
             },
             sub_path,
+            prompt,
         ))
     return found
 
@@ -574,16 +720,17 @@ def _read_antigravity(sid: str, max_messages: int, subagent: str | None = None) 
     if not main_file.is_file() or not _safe_under(main_file, base):
         return None, []
     sub_entries = _discover_antigravity_subagents(sid, main_file, base)
-    sub_meta_list = [m for m, _ in sub_entries]
+    sub_meta_list = [m for m, _, _ in sub_entries]
 
     target = main_file
+    initial_prompt = ""
     if subagent:
-        matched_path = next((p for m, p in sub_entries if m["id"] == subagent), None)
-        if matched_path is None:
+        matched = next(((p, pr) for m, p, pr in sub_entries if m["id"] == subagent), None)
+        if matched is None:
             return None, sub_meta_list
-        target = matched_path
+        target, initial_prompt = matched
 
-    messages = _parse_antigravity_jsonl(target)
+    messages = _parse_antigravity_jsonl(target, initial_prompt=initial_prompt)
     clipped, truncated, total = _clip_messages(messages, max_messages)
     return (
         {
@@ -657,7 +804,7 @@ def load_agent_transcript(
     host: str = "cli",
     *,
     subagent: str | None = None,
-    max_messages: int = 40,
+    max_messages: int = 80,
 ) -> tuple[dict, list[dict]]:
     if os.environ.get("BILLY_TRANSCRIPT_DISABLE") == "1" or not _is_safe_sid(sid):
         return (
@@ -707,7 +854,7 @@ def session_detail(
     reader: str | None = None,
     subagent: str | None = None,
     include_transcript: bool = True,
-    max_messages: int = 40,
+    max_messages: int = 80,
 ) -> dict:
     """Return full Billy-recorded session provenance + read-only local Agent & Subagent transcripts."""
     sid = (sid or "").strip()

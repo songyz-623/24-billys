@@ -574,30 +574,50 @@ class SpotlightUITests(BillyCase):
                 encoding="utf8",
             )
 
-            # 3. Antigravity main transcript referencing invoke_subagent -> child conversationId
+            # 3. Antigravity main transcript referencing invoke_subagent with JSON-quoted args & PLANNER_RESPONSE steps
             ag_main = td_path / "ag" / "ag_main_03" / ".system_generated" / "logs"
             ag_sub = td_path / "ag" / "ag_sub_qa1" / ".system_generated" / "logs"
             ag_main.mkdir(parents=True, exist_ok=True)
             ag_sub.mkdir(parents=True, exist_ok=True)
             (ag_main / "transcript.jsonl").write_text(
                 "\n".join([
-                    json.dumps({"role": "user", "content": "帮我派发测试角色验收"}),
+                    json.dumps({"type": "USER_INPUT", "source": "USER_EXPLICIT", "content": "<USER_REQUEST>\n帮我派发测试角色验收\n</USER_REQUEST>\n<ADDITIONAL_METADATA>meta</ADDITIONAL_METADATA>"}),
                     json.dumps({
-                        "role": "assistant",
-                        "tool_calls": [{"id": "tc1", "name": "invoke_subagent", "args": {"Role": "QA Tester", "TypeName": "self"}}],
+                        "type": "PLANNER_RESPONSE",
+                        "source": "MODEL",
+                        "tool_calls": [{
+                            "name": "invoke_subagent",
+                            "args": {
+                                "Role": "\"QA Tester\"",
+                                "TypeName": "\"self\"",
+                                "Prompt": "\"请执行边界回归测试并汇报\"",
+                            },
+                        }],
                     }),
                     json.dumps({
-                        "role": "tool",
-                        "tool_call_id": "tc1",
-                        "output": '{"conversationId": "ag_sub_qa1"}',
+                        "type": "GENERIC",
+                        "source": "MODEL",
+                        "content": '{"conversationId": "ag_sub_qa1"}',
                     }),
                 ]) + "\n",
                 encoding="utf8",
             )
             (ag_sub / "transcript.jsonl").write_text(
                 "\n".join([
-                    json.dumps({"role": "user", "content": "开始边界回归测试"}),
-                    json.dumps({"role": "assistant", "content": "全部 28 条用例通过"}),
+                    json.dumps({
+                        "type": "PLANNER_RESPONSE",
+                        "source": "MODEL",
+                        "thinking": "Need to run pytest across DST edge cases.",
+                        "tool_calls": [
+                            {"name": "run_command", "args": {"CommandLine": "\"pytest tests/\"", "toolSummary": "\"Run regression suite\""}},
+                            {"name": "send_message", "args": {"Recipient": "\"ag_main_03\"", "Message": "\"28 条边界用例全部通过，无回归问题。\""}},
+                        ],
+                    }),
+                    json.dumps({
+                        "type": "PLANNER_RESPONSE",
+                        "source": "MODEL",
+                        "content": "全部 28 条用例通过",
+                    }),
                 ]) + "\n",
                 encoding="utf8",
             )
@@ -636,16 +656,25 @@ class SpotlightUITests(BillyCase):
                     self.assertEqual(d_cx_sub["active_subagent"], "cx_sub_be1")
                     self.assertIn("后端接口已实现", d_cx_sub["transcript"]["messages"][1]["text"])
 
-                    # Antigravity discovery + switch
+                    # Antigravity discovery + switch (unquoted label + parent Prompt + PLANNER_RESPONSE tool_calls/thinking)
                     with urllib.request.urlopen(url + "/api/session?sid=ag_main_03&host=antigravity") as resp:
                         d_ag = json.loads(resp.read().decode("utf8"))
                     self.assertEqual(len(d_ag["subagents"]), 1)
                     self.assertEqual(d_ag["subagents"][0]["id"], "ag_sub_qa1")
                     self.assertEqual(d_ag["subagents"][0]["label"], "QA Tester")
+                    self.assertEqual(d_ag["subagents"][0]["message_count"], 3)
                     with urllib.request.urlopen(url + "/api/session?sid=ag_main_03&host=antigravity&subagent=ag_sub_qa1") as resp:
                         d_ag_sub = json.loads(resp.read().decode("utf8"))
                     self.assertEqual(d_ag_sub["active_subagent"], "ag_sub_qa1")
-                    self.assertIn("全部 28 条用例通过", d_ag_sub["transcript"]["messages"][1]["text"])
+                    msgs_ag = d_ag_sub["transcript"]["messages"]
+                    self.assertEqual(len(msgs_ag), 3)
+                    self.assertEqual(msgs_ag[0]["role"], "user")
+                    self.assertIn("请执行边界回归测试并汇报", msgs_ag[0]["text"])
+                    self.assertEqual(msgs_ag[1]["role"], "step")
+                    self.assertIn("DST edge cases", msgs_ag[1]["thinking"])
+                    self.assertEqual(msgs_ag[1]["tools"][0]["name"], "run_command")
+                    self.assertIn("28 条边界用例全部通过", msgs_ag[1]["tools"][1]["body"])
+                    self.assertIn("全部 28 条用例通过", msgs_ag[2]["text"])
 
                     # Path traversal subagent MUST be rejected
                     with self.assertRaises(urllib.error.HTTPError) as err:
