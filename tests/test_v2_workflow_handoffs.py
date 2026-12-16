@@ -141,6 +141,51 @@ class V2WorkflowTests(BillyCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(res.stdout.strip(), "OK")
 
+    def test_handoff_auto_accept_on_brief_and_auto_close_on_finish(self):
+        self.assertEqual(self.run_cli(["init"]).returncode, 0)
+        self.assertEqual(self.run_cli(["persona", "create", "设计师", "--do", "视觉交互"]).returncode, 0)
+        self.assertEqual(self.run_cli(["persona", "create", "前端", "--do", "组件实现"]).returncode, 0)
+
+        # 1. Designer finishes with handoff to Frontend -> pending
+        fin_des = json.loads(self.run_cli([
+            "--json", "finish", "设计师",
+            "--task", "画原型",
+            "--outcome", "完成原型",
+            "--to", "前端",
+            "--deliverable", "docs/proto.md",
+        ]).stdout)
+        h1 = fin_des["created_handoff"]["id"]
+        self.assertEqual(fin_des["created_handoff"]["status"], "pending")
+
+        # 2. Frontend calls brief -> automatically marks incoming handoff as accepted
+        self.assertEqual(self.run_cli(["brief", "前端", "--task", "实现原型"]).returncode, 0)
+        h1_after_brief = json.loads(self.run_cli(["--json", "handoff", "show", str(h1)]).stdout)["handoff"]
+        self.assertEqual(h1_after_brief["status"], "accepted")
+
+        # 3. Frontend calls finish WITHOUT --complete-handoff -> h1 auto-closes to done, creates h2 -> Billy
+        fin_fe = json.loads(self.run_cli([
+            "--json", "finish", "前端",
+            "--task", "实现原型",
+            "--outcome", "完成实现",
+            "--deliverable", "src/App.tsx",
+        ]).stdout)
+        self.assertEqual(fin_fe["closed_handoff_id"], h1)
+        self.assertIn(h1, fin_fe["closed_handoff_ids"])
+        h1_after_finish = json.loads(self.run_cli(["--json", "handoff", "show", str(h1)]).stdout)["handoff"]
+        self.assertEqual(h1_after_finish["status"], "done")
+
+        # 4. Billy wraps up -> pending handoff addressed to Billy auto-closes to done
+        h2 = fin_fe["created_handoff"]["id"]
+        self.assertEqual(fin_fe["created_handoff"]["to_role"], "role_billy")
+        fin_billy = json.loads(self.run_cli([
+            "--json", "finish", "比利",
+            "--task", "汇总交付",
+            "--outcome", "已验收合并",
+        ]).stdout)
+        self.assertIn(h2, fin_billy["closed_handoff_ids"])
+        h2_after_billy = json.loads(self.run_cli(["--json", "handoff", "show", str(h2)]).stdout)["handoff"]
+        self.assertEqual(h2_after_billy["status"], "done")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -17,6 +17,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable
 
+import handoffs
+import roles
 import scope
 import store
 import ui_state
@@ -110,6 +112,9 @@ body{
   background:var(--panel);border:2px solid var(--border);box-shadow:4px 4px 0 #000;
   padding:10px 14px;display:flex;flex-direction:column;justify-content:center;gap:6px;position:relative;
 }
+.kpi.clickable{cursor:pointer;transition:border-color .12s,transform .12s;}
+.kpi.clickable:hover{border-color:var(--cyan);background:#12192d;}
+.kpi.clickable:active{transform:translate(2px,2px);box-shadow:2px 2px 0 #000;}
 .kpi::before{
   content:"";position:absolute;top:0;left:0;right:0;height:2px;background:rgba(255,255,255,.06);
 }
@@ -144,6 +149,7 @@ body{
   padding:9px 14px;border-bottom:2px solid var(--border);background:#0b101d;
   display:flex;align-items:center;justify-content:space-between;gap:10px;
 }
+.stage-head-right{display:flex;align-items:center;gap:8px;}
 .stage-title{
   font-family:var(--px-font);font-size:12px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;
   color:var(--gold);text-shadow:2px 2px 0 #000;
@@ -152,9 +158,18 @@ body{
   position:relative;flex:1;min-height:365px;display:flex;align-items:center;justify-content:center;
   overflow:hidden;background:#06080f;
 }
+.stage-tip{
+  position:absolute;pointer-events:none;z-index:15;max-width:290px;
+  background:#090d1a;border:2px solid var(--gold);box-shadow:3px 3px 0 #000;
+  padding:6px 9px;font-family:var(--px-font);font-size:11px;line-height:1.45;color:var(--text);
+}
+.stage-tip .tip-sub{color:var(--muted);font-family:var(--sans);font-size:11px;margin-top:2px;}
 svg#arena{width:100%;height:100%;max-height:480px;display:block;user-select:none;shape-rendering:crispEdges;}
 .node-group{cursor:pointer;}
 .node-group:hover .plate{stroke:#ffffff;}
+.ho-beam-group{cursor:pointer;}
+.ho-beam-hit{fill:none;stroke:transparent;stroke-width:16;pointer-events:stroke;}
+.ho-beam-group:hover .ho-beam-line{opacity:1!important;stroke-width:3.5!important;}
 
 /* Tasteful Retro 8-Bit / 16-Bit Animations */
 .hero-bob{animation:hero-bob 0.9s steps(2,end) infinite;}
@@ -189,8 +204,9 @@ svg#arena{width:100%;height:100%;max-height:480px;display:block;user-select:none
 }
 .ticker-badge{
   padding:2px 8px;font-family:var(--px-font);font-size:11px;font-weight:800;
-  background:#291f0a;color:#ffe484;border:2px solid var(--gold);white-space:nowrap;
+  background:#291f0a;color:#ffe484;border:2px solid var(--gold);white-space:nowrap;cursor:pointer;
 }
+.ticker-badge:hover{background:#3a2b0d;border-color:#fff;}
 .ticker-text{color:#e6edff;line-height:1.4;flex:1;}
 
 .replay-bar,.roster-bar{
@@ -237,7 +253,11 @@ svg#arena{width:100%;height:100%;max-height:480px;display:block;user-select:none
 .badge.active{background:#0b261c;color:var(--emerald);border-color:var(--emerald);}
 .badge.dormant{background:#181e2e;color:#94a3b8;border-color:#475569;}
 .badge.pending{background:#291f0a;color:var(--gold);border-color:var(--gold);}
+.badge.accepted{background:#0c2233;color:var(--cyan);border-color:var(--cyan);}
 .badge.done{background:#0b261c;color:var(--emerald);border-color:var(--emerald);}
+.badge.cancelled{background:#181e2e;color:#8f9db8;border-color:#475569;}
+.badge.clickable{cursor:pointer;}
+.badge.clickable:hover{filter:brightness(1.2);box-shadow:2px 2px 0 #000;}
 
 .quote{
   font-size:12.5px;color:#d6e0f5;border-left:3px solid var(--gold);
@@ -257,6 +277,63 @@ svg#arena{width:100%;height:100%;max-height:480px;display:block;user-select:none
   border:1px solid #2b648f;color:#a5e9ff;
 }
 .chip.neutral{background:#131a2e;border-color:var(--border);color:#cfd9f0;}
+.chip.clickable{cursor:pointer;}
+.chip.clickable:hover{border-color:var(--cyan);color:#fff;}
+.chip.selected{border-color:var(--gold);color:#ffe484;background:#291f0a;}
+
+.host-badge{
+  display:inline-flex;align-items:center;gap:4px;padding:1px 6px;
+  font-family:var(--px-font);font-size:10px;font-weight:800;letter-spacing:.03em;
+  background:#0a1020;border:1px solid var(--border-light);color:var(--cyan);white-space:nowrap;
+}
+.host-dot{width:6px;height:6px;display:inline-block;flex-shrink:0;}
+.sid-pill{
+  cursor:pointer;display:inline-flex;align-items:center;gap:4px;padding:1px 6px;
+  font-family:var(--px-font);font-size:10px;background:#090f1d;
+  border:1px solid var(--border);color:#a7b8d8;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.sid-pill:hover{border-color:var(--cyan);color:#fff;}
+.role-link{
+  cursor:pointer;color:var(--text);background:none;border:none;padding:0;
+  font:inherit;text-decoration:underline;text-decoration-color:rgba(245,196,81,.45);text-underline-offset:2px;
+}
+.role-link:hover{color:var(--gold);text-decoration-color:var(--gold);}
+.skill-detail{
+  margin-top:8px;padding:8px 10px;background:#070c17;border:1px solid var(--cyan);
+  font-size:11.5px;line-height:1.45;color:#dbeafe;
+}
+.skill-detail code{font-family:var(--px-font);font-size:10.5px;color:var(--muted);word-break:break-all;}
+.sess-list{display:flex;flex-direction:column;gap:7px;margin-top:6px;}
+.sess-row{
+  background:#070b15;border:1px solid var(--border);padding:7px 9px;
+  display:flex;flex-direction:column;gap:4px;
+}
+.sess-row:hover{border-color:var(--border-light);}
+.sess-top{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;}
+.sess-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+.sess-sum{font-size:11.5px;color:#cfd9f0;line-height:1.4;}
+.sess-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;font-family:var(--px-font);font-size:10px;color:var(--dim);}
+.mini-btn{
+  cursor:pointer;font-family:var(--px-font);font-size:10px;font-weight:800;
+  padding:2px 7px;background:#121b30;color:var(--text);border:1px solid var(--border-light);
+}
+.mini-btn:hover{border-color:var(--cyan);color:#fff;}
+.mini-btn.ok{background:#0b261c;border-color:var(--emerald);color:var(--emerald);}
+.mini-btn.ok:hover{background:#11392a;}
+.mini-btn.warn{background:#29111a;border-color:var(--rose);color:#ff9db0;}
+.mini-btn.warn:hover{background:#3a1623;}
+.prov-row{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-top:3px;padding-top:4px;border-top:1px dashed #1c2540;}
+.ho-card.compact{opacity:.82;}
+.ho-head-click{cursor:pointer;}
+.ho-actions{display:flex;align-items:center;gap:6px;margin-top:4px;}
+.feed-item.clickable{cursor:pointer;}
+.feed-item.clickable:hover{background:#121a2e;border-left-color:var(--gold);color:var(--text);}
+.toast{
+  position:fixed;bottom:16px;right:18px;z-index:50;
+  background:#0b261c;border:2px solid var(--emerald);color:#c9fae2;
+  box-shadow:3px 3px 0 #000;padding:6px 12px;font-family:var(--px-font);font-size:11px;font-weight:800;
+  display:none;
+}
 
 .search-input{
   width:100%;background:#060912;border:2px solid var(--border);padding:7px 10px;
@@ -316,19 +393,19 @@ svg#arena{width:100%;height:100%;max-height:480px;display:block;user-select:none
 </header>
 
 <section class="kpis">
-  <div class="kpi">
+  <div class="kpi clickable" id="kpi-roles-card" role="button" tabindex="0">
     <div class="kpi-label" data-i18n="kpi_roles">Active Personas</div>
     <div class="kpi-row"><span id="k-roles" class="kpi-val gold">0</span><span id="k-roles-sub" class="kpi-sub"></span></div>
   </div>
-  <div class="kpi">
+  <div class="kpi clickable" id="kpi-budget-card" role="button" tabindex="0">
     <div class="kpi-label" data-i18n="kpi_budget">Brief Size</div>
     <div class="kpi-row"><span id="k-budget" class="kpi-val cyan">0 tok</span></div>
   </div>
-  <div class="kpi">
+  <div class="kpi clickable" id="kpi-excl-card" role="button" tabindex="0">
     <div class="kpi-label" data-i18n="kpi_exclusive">Exclusive Memory</div>
     <div class="kpi-row"><span id="k-excl" class="kpi-val emerald">0</span></div>
   </div>
-  <div class="kpi">
+  <div class="kpi clickable" id="kpi-mem-card" role="button" tabindex="0">
     <div class="kpi-label" data-i18n="kpi_mem">Memory / Handoff</div>
     <div class="kpi-row"><span id="k-mem" class="kpi-val">0 / 0</span></div>
   </div>
@@ -338,10 +415,14 @@ svg#arena{width:100%;height:100%;max-height:480px;display:block;user-select:none
   <section class="stage-card">
     <div class="stage-head">
       <div class="stage-title" data-i18n="stage_tag">THE SPOT</div>
-      <div id="stage-meta" class="px-tag">ASK</div>
+      <div class="stage-head-right">
+        <button id="hist-lines-btn" class="px-btn" style="padding:3px 8px;font-size:10.5px" data-i18n="history_lines">History Lines</button>
+        <div id="stage-meta" class="px-tag">ASK</div>
+      </div>
     </div>
     <div class="stage-wrap">
       <svg id="arena" viewBox="0 0 760 440" preserveAspectRatio="xMidYMid meet"></svg>
+      <div id="stage-tooltip" class="stage-tip" style="display:none"></div>
     </div>
     <div class="ticker">
       <span id="ticker-role" class="ticker-badge">BILLY</span>
@@ -360,6 +441,7 @@ svg#arena{width:100%;height:100%;max-height:480px;display:block;user-select:none
     <div id="panel-body" class="panel-body"></div>
   </aside>
 </main>
+<div id="toast" class="toast"></div>
 
 <script>
 const IS_LIVE = __IS_LIVE__;
@@ -370,10 +452,122 @@ let ACTIVE_TAB = "persona";
 let SELECTED_ROLE = (STATE.spotlight && STATE.spotlight.role_id) || "role_billy";
 let MEM_FILTER = "all";
 let MEM_QUERY = "";
+let MEM_SID_FILTER = "";
 let REMOTE_SEARCH = null;
 let REPLAY_IDX = -1;
 let REPLAY_TIMER = null;
 let LAST_SPOT_ROLE = null;
+let SELECTED_HANDOFF_ID = null;
+let HO_FILTER = "all";
+let SHOW_DONE_BEAMS = false;
+let EXPANDED_HO_IDS = new Set();
+let SELECTED_SKILL_KEY = "";
+let TOAST_TIMER = null;
+
+function showToast(msg){
+  const el = document.getElementById("toast");
+  if (!el) return;
+  el.textContent = msg;
+  el.style.display = "block";
+  if (TOAST_TIMER) clearTimeout(TOAST_TIMER);
+  TOAST_TIMER = setTimeout(() => { el.style.display = "none"; }, 1800);
+}
+function copyText(text){
+  if (!text) return;
+  const done = () => showToast(`${t("copied")}: ${text}`);
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+  } else {
+    fallbackCopy(text, done);
+  }
+}
+function fallbackCopy(text, cb){
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand("copy"); } catch (_) {}
+  document.body.removeChild(ta);
+  if (cb) cb();
+}
+function shortSid(sid){
+  const s = String(sid || "");
+  if (s.length <= 18) return s;
+  return s.slice(0, 9) + "…" + s.slice(-6);
+}
+function renderHostBadge(host, label, color){
+  if (!host && !label) return "";
+  const col = color || "#8f9db8";
+  const txt = label || host || "CLI";
+  return `<span class="host-badge" style="border-color:${esc(col)};color:${esc(col)}"><span class="host-dot" style="background:${esc(col)}"></span>${esc(txt)}</span>`;
+}
+function renderSidPill(sid){
+  if (!sid) return "";
+  return `<button type="button" class="sid-pill" data-copy="${esc(sid)}" title="${esc(sid)}">SID:${esc(shortSid(sid))}</button>`;
+}
+function selectRole(roleId, openTab){
+  if (!roleId) return;
+  if (STATE.roles.some(r => r.id === roleId)) {
+    SELECTED_ROLE = roleId;
+    REMOTE_SEARCH = null;
+    MEM_SID_FILTER = "";
+    SELECTED_SKILL_KEY = "";
+    if (openTab) ACTIVE_TAB = openTab;
+    renderAll();
+  }
+}
+async function refreshLiveState(){
+  if (!IS_LIVE || STATE.demo) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/state`, { cache: "no-store" });
+    if (res.ok) {
+      STATE = await res.json();
+      LAST_STATE_SIG = stateSig(STATE);
+      renderAll();
+    }
+  } catch (_) {}
+}
+async function updateHandoffStatus(ids, status){
+  const list = Array.isArray(ids) ? ids : [ids];
+  if (!list.length) return;
+  if (!IS_LIVE || STATE.demo) {
+    (STATE.handoffs || []).forEach(h => {
+      if (list.includes(h.id)) h.status = status;
+    });
+    STATE.metrics.pending_handoffs = (STATE.handoffs || []).filter(h => h.status === "pending" || h.status === "accepted").length;
+    renderAll();
+    return;
+  }
+  try {
+    const res = await fetch(`${API_BASE}/api/handoff/status`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: list, status }),
+    });
+    if (res.ok) await refreshLiveState();
+  } catch (_) {}
+}
+async function toggleRoleStatus(role){
+  if (!role || role.is_master) return;
+  const next = role.status === "active" ? "dormant" : "active";
+  if (!IS_LIVE || STATE.demo) {
+    role.status = next;
+    STATE.metrics.active_roles = STATE.roles.filter(r => r.status === "active").length;
+    STATE.metrics.dormant_roles = STATE.roles.filter(r => r.status !== "active").length;
+    renderAll();
+    return;
+  }
+  try {
+    const res = await fetch(`${API_BASE}/api/role/state`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: role.id, status: next }),
+    });
+    if (res.ok) await refreshLiveState();
+  } catch (_) {}
+}
 
 function t(k){
   const bundles = STATE.i18n || {};
@@ -659,17 +853,19 @@ function effectiveSpotlight(){
   }
   if (activeSpots.length > 0) {
     const focused = activeSpots.find(s => s.role_id === SELECTED_ROLE) || activeSpots[activeSpots.length - 1];
+    const openHo = (STATE.handoffs || []).find(h => h.status === "pending" || h.status === "accepted");
     return Object.assign({}, focused, {
-      active_handoff_id: STATE.handoffs[0] ? STATE.handoffs[0].id : null,
+      active_handoff_id: openHo ? openHo.id : null,
       caption: `${focused.role_name} · ${focused.task}`,
       parallel_count: activeSpots.length,
     });
   }
   const sp = STATE.spotlight;
   const r = STATE.roles.find(x => x.id === sp.role_id);
+  const openHo = (STATE.handoffs || []).find(h => h.status === "pending" || h.status === "accepted");
   return Object.assign({}, sp, {
     role_name: r ? displayName(r) : sp.role_name,
-    active_handoff_id: STATE.handoffs[0] ? STATE.handoffs[0].id : null,
+    active_handoff_id: openHo ? openHo.id : null,
     caption: `${r ? displayName(r) : sp.role_name} · ${sp.task}`,
     parallel_count: 0,
   });
@@ -682,8 +878,9 @@ function visibleMemoriesFor(roleId){
       (m.visibility === "shared" && Array.isArray(m.granted_readers) && m.granted_readers.includes(roleId));
     if (!allowed) return false;
     if (MEM_FILTER !== "all" && m.visibility !== MEM_FILTER) return false;
+    if (MEM_SID_FILTER && m.source_sid !== MEM_SID_FILTER) return false;
     if (REMOTE_SEARCH === null && MEM_QUERY.trim()) {
-      const hay = `${m.conclusion} ${m.conditions} ${(m.tags||[]).join(" ")} ${m.owner_name}`.toLowerCase();
+      const hay = `${m.conclusion} ${m.conditions} ${(m.tags||[]).join(" ")} ${m.owner_name} ${m.source_host_label||""} ${m.source_sid||""}`.toLowerCase();
       return MEM_QUERY.trim().toLowerCase().split(/\s+/).every(tok => hay.includes(tok));
     }
     return true;
@@ -742,7 +939,15 @@ function renderTopAndKpis(){
   }
 
   document.getElementById("cnt-mem").textContent = visibleMemoriesFor(SELECTED_ROLE).length;
-  document.getElementById("cnt-ho").textContent = STATE.handoffs.length;
+  const openHoCount = (STATE.handoffs || []).filter(h => h.status === "pending" || h.status === "accepted").length;
+  document.getElementById("cnt-ho").textContent = openHoCount > 0 ? `${openHoCount}/${STATE.handoffs.length}` : String(STATE.handoffs.length);
+
+  const histBtn = document.getElementById("hist-lines-btn");
+  if (histBtn) {
+    const hasDone = (STATE.handoffs || []).some(h => h.status === "done" || h.status === "cancelled");
+    histBtn.style.display = hasDone ? "inline-flex" : "none";
+    histBtn.classList.toggle("active", SHOW_DONE_BEAMS);
+  }
 
   const rBtn = document.getElementById("replay-btn");
   const rBar = document.getElementById("replay-bar");
@@ -909,7 +1114,6 @@ function renderArena(){
   }
 
   const parts = [];
-  const topBadges = [];
 
   // Retro dark grid stage floor
   parts.push(`<rect x="0" y="0" width="760" height="440" fill="#060810"/>`);
@@ -967,39 +1171,46 @@ function renderArena(){
   parts.push(`<ellipse class="ring-pulse" cx="${CX}" cy="${beamProfile.floorY}" rx="${Math.round(beamProfile.floorRx * 0.76)}" ry="${Math.round(beamProfile.floorRy * 0.72)}" fill="rgba(245,196,81,0.14)" stroke="#f5c451" stroke-width="2"/>`);
   parts.push(`<ellipse cx="${CX}" cy="${beamProfile.floorY - 2}" rx="${Math.round(beamProfile.floorRx * 0.48)}" ry="${Math.round(beamProfile.floorRy * 0.44)}" fill="rgba(255,235,148,0.22)"/>`);
 
-  // Handoff pixel beams + flying 8-bit envelope + arrival pixel sparkle
+  // Handoff pixel beams (only open pending/accepted beams by default; no blocking #ID boxes!)
   const inReplay = REPLAY_IDX >= 0;
   let activeReceiver = null;
-  (STATE.handoffs || []).slice(0, 8).forEach((h, idx) => {
+  const stageHandoffs = (STATE.handoffs || []).filter(h => {
+    if (inReplay) return h.id === sp.active_handoff_id;
+    const isOpen = h.status === "pending" || h.status === "accepted";
+    return isOpen || SHOW_DONE_BEAMS;
+  }).slice(0, 10);
+
+  stageHandoffs.forEach((h, idx) => {
     const p1 = pos[h.from_role], p2 = pos[h.to_role];
     if (!p1 || !p2 || h.from_role === h.to_role) return;
-    const isActive = inReplay ? (h.id === sp.active_handoff_id) : (h.id === sp.active_handoff_id || h.status === "pending");
+    const isOpen = inReplay ? (h.id === sp.active_handoff_id) : (h.status === "pending" || h.status === "accepted");
+    const isSelectedHo = h.id === SELECTED_HANDOFF_ID;
     const dx = p2.x - p1.x, dy = p2.y - p1.y;
     const dist = Math.hypot(dx, dy) || 1;
     const nx = -dy / dist, ny = dx / dist;
-    const bend = (idx % 2 === 0 ? 1 : -1) * 48;
+    const bend = (idx % 2 === 0 ? 1 : -1) * (36 + (idx % 3) * 14);
     const mx = (p1.x + p2.x) / 2 + nx * bend;
     const my = (p1.y + p2.y) / 2 + ny * bend;
     const d = `M ${p1.x} ${p1.y} Q ${Math.round(mx)} ${Math.round(my)} ${p2.x} ${p2.y}`;
-    const color = isActive ? "#f5c451" : "#38e8ff";
-    const opacity = isActive ? "0.95" : "0.22";
-    parts.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="${isActive ? 3 : 2}" opacity="${opacity}" class="${isActive ? "beam-march" : ""}"/>`);
+    const color = isSelectedHo ? "#ffe484" : (h.status === "accepted" ? "#38e8ff" : (isOpen ? "#f5c451" : "#596682"));
+    const opacity = isSelectedHo ? "1" : (isOpen ? "0.9" : "0.24");
+    const strokeW = isSelectedHo ? 3.5 : (isOpen ? 2.5 : 1.5);
 
-    if (isActive) {
+    parts.push(`<g class="ho-beam-group" data-ho="${h.id}">`);
+    parts.push(`<path class="ho-beam-hit" d="${d}"/>`);
+    parts.push(`<path class="ho-beam-line ${isOpen ? "beam-march" : ""}" d="${d}" fill="none" stroke="${color}" stroke-width="${strokeW}" opacity="${opacity}"/>`);
+
+    if (isOpen) {
       activeReceiver = h.to_role;
-      parts.push(`<g>
-        <rect x="-8" y="-6" width="16" height="12" fill="#ffe484" stroke="#000" stroke-width="2"/>
-        <path d="M -6 -4 L 0 1 L 6 -4" fill="none" stroke="#8b5a14" stroke-width="2"/>
-        <animateMotion dur="2.0s" repeatCount="indefinite" path="${d}"/>
-      </g>`);
-      const lx = Math.round(0.25 * p1.x + 0.5 * mx + 0.25 * p2.x);
-      const ly = Math.round(0.25 * p1.y + 0.5 * my + 0.25 * p2.y);
-      topBadges.push(`<g transform="translate(${lx},${ly})">
-        <rect x="-42" y="-11" width="84" height="22" fill="#0d1220" stroke="#f5c451" stroke-width="2"/>
-        <rect x="-40" y="11" width="84" height="3" fill="#000"/>
-        <text x="0" y="3.5" text-anchor="middle" fill="#ffe484" font-size="10" font-family="ui-monospace,monospace" font-weight="800">#${h.id}</text>
+      const envFill = h.status === "accepted" ? "#7ceeff" : "#ffe484";
+      const envStroke = h.status === "accepted" ? "#155e75" : "#8b5a14";
+      parts.push(`<g style="pointer-events:none">
+        <rect x="-7" y="-5" width="14" height="10" fill="${envFill}" stroke="#000" stroke-width="2"/>
+        <path d="M -5 -3 L 0 1 L 5 -3" fill="none" stroke="${envStroke}" stroke-width="2"/>
+        <animateMotion dur="2.1s" repeatCount="indefinite" path="${d}"/>
       </g>`);
     }
+    parts.push(`</g>`);
   });
 
   // Render Pixel RPG Persona Characters (back-to-front by Y so front row cleanly overlaps back row if needed)
@@ -1087,13 +1298,52 @@ function renderArena(){
     parts.push(`</g>`);
   });
 
-  parts.push(...topBadges);
   svg.innerHTML = parts.join("");
+  const tip = document.getElementById("stage-tooltip");
+  const wrap = svg.parentElement;
+  const hideTip = () => { if (tip) tip.style.display = "none"; };
+  const moveTip = (ev) => {
+    if (!tip || !wrap) return;
+    const rect = wrap.getBoundingClientRect();
+    let x = ev.clientX - rect.left + 12;
+    let y = ev.clientY - rect.top + 12;
+    if (x + 280 > rect.width) x = Math.max(8, ev.clientX - rect.left - 270);
+    if (y + 72 > rect.height) y = Math.max(8, ev.clientY - rect.top - 64);
+    tip.style.left = x + "px";
+    tip.style.top = y + "px";
+  };
+
   svg.querySelectorAll(".node-group").forEach(g => {
-    g.onclick = () => {
-      SELECTED_ROLE = g.dataset.role;
-      REMOTE_SEARCH = null;
+    g.onclick = () => { selectRole(g.dataset.role); };
+  });
+
+  const hoById = {};
+  (STATE.handoffs || []).forEach(h => { hoById[h.id] = h; });
+  svg.querySelectorAll(".ho-beam-group").forEach(g => {
+    const hid = Number(g.dataset.ho);
+    const h = hoById[hid];
+    if (!h) return;
+    g.onmouseenter = (ev) => {
+      if (!tip) return;
+      tip.innerHTML = `<div><strong>#${h.id}</strong> ${esc(h.from_name)} → ${esc(h.to_name)} <span class="badge ${esc(h.status)}" style="margin-left:4px">${esc(h.status)}</span></div>`
+        + `<div class="tip-sub">${esc(h.task_title)}</div>`;
+      tip.style.display = "block";
+      moveTip(ev);
+    };
+    g.onmousemove = moveTip;
+    g.onmouseleave = hideTip;
+    g.onclick = (ev) => {
+      ev.stopPropagation();
+      hideTip();
+      SELECTED_HANDOFF_ID = hid;
+      ACTIVE_TAB = "handoffs";
+      if (h.status === "done" || h.status === "cancelled") {
+        if (HO_FILTER === "open") HO_FILTER = "all";
+        EXPANDED_HO_IDS.add(hid);
+      }
       renderAll();
+      const card = document.querySelector(`.ho-card[data-ho="${hid}"]`);
+      if (card) card.scrollIntoView({ behavior: "smooth", block: "nearest" });
     };
   });
 }
@@ -1108,10 +1358,41 @@ function renderInspector(){
   const dName = displayName(role);
 
   if (ACTIVE_TAB === "persona") {
-    const abChips = (role.abilities || []).map(a => `<span class="chip neutral">${esc(a)}</span>`).join("");
+    const abChips = (role.abilities || []).map(a =>
+      `<button type="button" class="chip neutral clickable" data-ab="${esc(a)}">${esc(a)}</button>`
+    ).join("");
     const hasSkills = role.skills && role.skills.length > 0;
-    const skChips = hasSkills ? role.skills.map(s => `<span class="chip">${esc(s.name)}</span>`).join("") : "";
+    const skChips = hasSkills ? role.skills.map((s, idx) => {
+      const skKey = s.package || s.name || String(idx);
+      return `<button type="button" class="chip clickable ${SELECTED_SKILL_KEY === skKey ? "selected" : ""}" data-sk="${esc(skKey)}">${esc(s.name)}</button>`;
+    }).join("") : "";
+    const activeSkill = hasSkills ? role.skills.find((s, idx) => (s.package || s.name || String(idx)) === SELECTED_SKILL_KEY) : null;
+    const hostBadges = (role.agent_hosts || []).map(h => renderHostBadge(h.id, h.label, h.color)).join("");
     const miniSvg = `<svg width="36" height="36" viewBox="0 0 36 36" style="shape-rendering:crispEdges">${renderPixelSprite(role, 18, 18, 2, role.status === "dormant", false)}</svg>`;
+    const canToggleStatus = !role.is_master && (IS_LIVE || STATE.demo);
+    const sessions = role.sessions || [];
+    const sessHtml = sessions.length ? `<div class="sess-list">${sessions.map(s => {
+      const counts = [];
+      if (s.action_count) counts.push(`${s.action_count} act`);
+      if (s.memory_count) counts.push(`${s.memory_count} mem`);
+      if (s.handoff_count) counts.push(`${s.handoff_count} ho`);
+      if (!counts.length && s.sources && s.sources.length) counts.push(s.sources.join("·"));
+      return `<div class="sess-row">
+        <div class="sess-top">
+          <div class="sess-meta">
+            ${renderHostBadge(s.host, s.host_label, s.host_color)}
+            ${renderSidPill(s.sid)}
+          </div>
+          ${s.memory_count > 0 ? `<button type="button" class="mini-btn" data-filter-sid="${esc(s.sid)}">${s.memory_count} mem →</button>` : ""}
+        </div>
+        ${s.summary ? `<div class="sess-sum">${esc(s.summary)}</div>` : ""}
+        <div class="sess-foot">
+          <span>${esc(counts.join(" · "))}</span>
+          <span>${esc((s.last_seen || "").replace("T", " ").slice(0, 16))}</span>
+        </div>
+      </div>`;
+    }).join("")}</div>` : `<div class="kpi-sub">${esc(t("empty_sess"))}</div>`;
+
     body.innerHTML = `
       <div class="card">
         <div class="role-hdr">
@@ -1119,8 +1400,9 @@ function renderInspector(){
             <span class="avatar-box" style="border-color:${esc(role.accent)}">${miniSvg}</span>
             <span>${esc(dName)}</span>
           </div>
-          <span class="badge ${esc(role.status)}">${esc(t(role.status))}</span>
+          <span class="badge ${esc(role.status)} ${canToggleStatus ? "clickable" : ""}" id="role-status-toggle" ${canToggleStatus ? 'title="Click to toggle active / dormant"' : ""}>${esc(t(role.status))}</span>
         </div>
+        ${hostBadges ? `<div class="chips" style="margin-bottom:8px">${hostBadges}</div>` : ""}
         <div class="mem-body">${esc(role.background || "—")}</div>
         ${role.personality ? `<div class="quote">${esc(role.personality)}</div>` : ""}
         <div class="bound-grid">
@@ -1131,7 +1413,44 @@ function renderInspector(){
       ${(abChips || hasSkills) ? `<div class="card">
         ${abChips ? `<div class="sec-lbl">${esc(t("abilities"))}</div><div class="chips">${abChips}</div>` : ""}
         ${hasSkills ? `<div class="sec-lbl" style="${abChips ? "margin-top:11px" : ""}">${esc(t("skills"))}</div><div class="chips">${skChips}</div>` : ""}
-      </div>` : ""}`;
+        ${activeSkill ? `<div class="skill-detail"><div><strong>${esc(activeSkill.name)}</strong></div>${activeSkill.description ? `<div style="margin-top:3px">${esc(activeSkill.description)}</div>` : ""}${activeSkill.entry ? `<div style="margin-top:4px"><code>${esc(activeSkill.entry)}</code></div>` : ""}</div>` : ""}
+      </div>` : ""}
+      <div class="card">
+        <div class="sec-lbl">${esc(t("sessions"))} (${sessions.length})</div>
+        ${sessHtml}
+      </div>`;
+
+    const stToggle = document.getElementById("role-status-toggle");
+    if (stToggle && canToggleStatus) {
+      stToggle.onclick = () => toggleRoleStatus(role);
+    }
+    body.querySelectorAll("[data-ab]").forEach(el => {
+      el.onclick = () => {
+        MEM_QUERY = el.dataset.ab.split(/[、，,\s/]+/)[0] || el.dataset.ab;
+        REMOTE_SEARCH = null;
+        ACTIVE_TAB = "memory";
+        renderAll();
+      };
+    });
+    body.querySelectorAll("[data-sk]").forEach(el => {
+      el.onclick = () => {
+        SELECTED_SKILL_KEY = SELECTED_SKILL_KEY === el.dataset.sk ? "" : el.dataset.sk;
+        renderInspector();
+      };
+    });
+    body.querySelectorAll("[data-copy]").forEach(el => {
+      el.onclick = (ev) => { ev.stopPropagation(); copyText(el.dataset.copy); };
+    });
+    body.querySelectorAll("[data-filter-sid]").forEach(el => {
+      el.onclick = () => {
+        MEM_SID_FILTER = el.dataset.filterSid;
+        MEM_FILTER = "all";
+        MEM_QUERY = "";
+        REMOTE_SEARCH = null;
+        ACTIVE_TAB = "memory";
+        renderAll();
+      };
+    });
     return;
   }
 
@@ -1139,25 +1458,44 @@ function renderInspector(){
     const items = visibleMemoriesFor(role.id);
     const isolated = exclusiveIsolatedCount(role.id);
     const visLabel = v => v === "private" ? t("priv") : (v === "shared" ? t("shared") : t("pub"));
-    const cards = items.length ? items.map(m => `
-      <div class="mem-card" ${m.source_sid ? `title="${esc(m.source_sid)}"` : ""}>
+    const cards = items.length ? items.map(m => {
+      const tagsHtml = (m.tags && m.tags.length)
+        ? `<div class="chips" style="margin-top:2px">${m.tags.map(tg => `<button type="button" class="chip neutral clickable" style="padding:0 5px;font-size:10px" data-tag="${esc(tg)}">#${esc(tg)}</button>`).join("")}</div>`
+        : "";
+      const hasProv = Boolean(m.source_sid || (m.source_host && m.source_host !== "cli"));
+      const provHtml = hasProv
+        ? `<div class="prov-row">
+            <div class="sess-meta">${renderHostBadge(m.source_host, m.source_host_label, m.source_host_color)}${renderSidPill(m.source_sid)}</div>
+            <span class="prov">${esc((m.updated_at || m.created_at || "").replace("T", " ").slice(0, 16))}</span>
+          </div>`
+        : "";
+      return `
+      <div class="mem-card">
         <div class="mem-top">
           <div class="mem-meta">
             <span class="imp">P${m.importance}</span>
             <span class="vis ${esc(m.visibility)}">${esc(visLabel(m.visibility))}</span>
             <span class="chip neutral" style="padding:1px 5px">${esc(m.category)}</span>
           </div>
-          <span class="prov">${esc(m.owner_name)}</span>
+          <button type="button" class="role-link prov" data-jump-role="${esc(m.owner)}">${esc(m.owner_name)}</button>
         </div>
         <div class="mem-body">${esc(m.conclusion)}</div>
         ${m.conditions ? `<div class="mem-cond">↳ ${esc(m.conditions)}</div>` : ""}
-      </div>`).join("") : `<div class="kpi-sub">${esc(t("empty_mem"))}</div>`;
+        ${tagsHtml}
+        ${provHtml}
+      </div>`;
+    }).join("") : `<div class="kpi-sub">${esc(t("empty_mem"))}</div>`;
+
+    const sidChip = MEM_SID_FILTER
+      ? `<div class="filter-row"><span class="chip selected">SID: ${esc(shortSid(MEM_SID_FILTER))}</span><button type="button" class="mini-btn" id="clear-sid-btn">${esc(t("clear_filter"))}</button></div>`
+      : "";
 
     body.innerHTML = `
       <div class="rbac-bar">
-        <strong>${esc(dName)}</strong>
+        <button type="button" class="role-link" id="rbac-role-btn"><strong>${esc(dName)}</strong></button>
         <span style="display:inline-flex;align-items:center;gap:6px">${renderPixelIconHtml("brain", 2)} <strong>${isolated}</strong></span>
       </div>
+      ${sidChip}
       <input id="mem-q" class="search-input" value="${esc(MEM_QUERY)}" placeholder="${esc(t("search_ph"))}">
       <div class="filter-row">
         ${[["all",t("all")],["private",t("priv")],["shared",t("shared")],["public",t("pub")]].map(([k,lbl]) =>
@@ -1166,11 +1504,16 @@ function renderInspector(){
       </div>
       ${cards}`;
 
+    const rbacBtn = document.getElementById("rbac-role-btn");
+    if (rbacBtn) rbacBtn.onclick = () => { ACTIVE_TAB = "persona"; renderInspector(); };
+    const clrSid = document.getElementById("clear-sid-btn");
+    if (clrSid) clrSid.onclick = () => { MEM_SID_FILTER = ""; renderAll(); };
+
     const inp = document.getElementById("mem-q");
     if (inp) {
       inp.oninput = async () => {
         MEM_QUERY = inp.value;
-        if (IS_LIVE && MEM_QUERY.trim()) {
+        if (IS_LIVE && !STATE.demo && MEM_QUERY.trim()) {
           try {
             const res = await fetch(`${API_BASE}/api/search?reader=${encodeURIComponent(role.id)}&q=${encodeURIComponent(MEM_QUERY.trim())}`);
             if (res.ok) { const d = await res.json(); REMOTE_SEARCH = d.items || []; }
@@ -1184,32 +1527,120 @@ function renderInspector(){
       };
     }
     body.querySelectorAll("[data-mf]").forEach(b => {
-      b.onclick = () => { MEM_FILTER = b.dataset.mf; renderInspector(); };
+      b.onclick = () => { MEM_FILTER = b.dataset.mf; renderAll(); };
+    });
+    body.querySelectorAll("[data-tag]").forEach(b => {
+      b.onclick = () => {
+        MEM_QUERY = b.dataset.tag;
+        REMOTE_SEARCH = null;
+        renderInspector();
+      };
+    });
+    body.querySelectorAll("[data-jump-role]").forEach(b => {
+      b.onclick = () => selectRole(b.dataset.jumpRole);
+    });
+    body.querySelectorAll("[data-copy]").forEach(el => {
+      el.onclick = (ev) => { ev.stopPropagation(); copyText(el.dataset.copy); };
     });
     return;
   }
 
   // Handoffs & Log tab
   const sp = effectiveSpotlight();
-  const hoHtml = STATE.handoffs.length ? STATE.handoffs.map(h => `
-    <div class="ho-card ${h.id === sp.active_handoff_id ? "highlight" : ""}">
-      <div class="ho-route">
-        <span>#${h.id} · ${esc(h.from_name)} → ${esc(h.to_name)}</span>
+  const allHo = STATE.handoffs || [];
+  const openHos = allHo.filter(h => h.status === "pending" || h.status === "accepted");
+  const doneHos = allHo.filter(h => h.status === "done" || h.status === "cancelled");
+  const filteredHo = HO_FILTER === "open" ? openHos : (HO_FILTER === "done" ? doneHos : allHo);
+  const canMutate = IS_LIVE || STATE.demo;
+
+  const hoControls = `
+    <div class="filter-row" style="justify-content:space-between;align-items:center">
+      <div class="filter-row">
+        <button class="px-btn ${HO_FILTER === "all" ? "active" : ""}" data-hf="all">${esc(t("all"))} (${allHo.length})</button>
+        <button class="px-btn ${HO_FILTER === "open" ? "active" : ""}" data-hf="open">${esc(t("ho_open"))} (${openHos.length})</button>
+        <button class="px-btn ${HO_FILTER === "done" ? "active" : ""}" data-hf="done">${esc(t("ho_done"))} (${doneHos.length})</button>
+      </div>
+      ${(canMutate && openHos.length > 0) ? `<button type="button" class="mini-btn ok" id="close-all-ho-btn">✓ ${esc(t("close_all"))}</button>` : ""}
+    </div>`;
+
+  const hoHtml = filteredHo.length ? filteredHo.map(h => {
+    const isOpen = h.status === "pending" || h.status === "accepted";
+    const isSelected = h.id === SELECTED_HANDOFF_ID || (SELECTED_HANDOFF_ID === null && h.id === sp.active_handoff_id);
+    const expanded = isOpen || isSelected || EXPANDED_HO_IDS.has(h.id);
+    const hasProv = Boolean(h.source_sid || (h.source_host && h.source_host !== "cli"));
+    return `
+    <div class="ho-card ${isSelected ? "highlight" : ""} ${!expanded ? "compact" : ""}" data-ho="${h.id}">
+      <div class="ho-route ho-head-click" data-toggle-ho="${h.id}">
+        <span>#${h.id} · <button type="button" class="role-link" data-jump-role="${esc(h.from_role)}">${esc(h.from_name)}</button> → <button type="button" class="role-link" data-jump-role="${esc(h.to_role)}">${esc(h.to_name)}</button></span>
         <span class="badge ${esc(h.status)}">${esc(h.status)}</span>
       </div>
-      <div class="mem-body"><strong>${esc(h.task_title)}</strong> — ${esc(h.summary)}</div>
-      ${h.deliverables && h.deliverables.length ? `<ul class="ho-list">${h.deliverables.map(x=>`<li><code>${esc(x)}</code></li>`).join("")}</ul>` : ""}
-      ${h.risks && h.risks.length ? `<div class="sec-lbl" style="color:#ff9db0">${esc(t("risks"))}</div><ul class="ho-list">${h.risks.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>` : ""}
-      ${h.next_action ? `<div class="mem-cond">→ ${esc(h.next_action)}</div>` : ""}
-    </div>`).join("") : `<div class="kpi-sub">${esc(t("empty_ho"))}</div>`;
+      <div class="mem-body"><strong>${esc(h.task_title)}</strong>${expanded && h.summary ? ` — ${esc(h.summary)}` : ""}</div>
+      ${expanded && h.deliverables && h.deliverables.length ? `<ul class="ho-list">${h.deliverables.map(x=>`<li><code>${esc(x)}</code></li>`).join("")}</ul>` : ""}
+      ${expanded && h.risks && h.risks.length ? `<div class="sec-lbl" style="color:#ff9db0">${esc(t("risks"))}</div><ul class="ho-list">${h.risks.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+      ${expanded && h.next_action ? `<div class="mem-cond">→ ${esc(h.next_action)}</div>` : ""}
+      ${hasProv ? `<div class="prov-row"><div class="sess-meta">${renderHostBadge(h.source_host, h.source_host_label, h.source_host_color)}${renderSidPill(h.source_sid)}</div><span class="prov">${esc((h.created_at || "").replace("T", " ").slice(0, 16))}</span></div>` : ""}
+      ${(canMutate && isOpen) ? `<div class="ho-actions">
+        <button type="button" class="mini-btn ok" data-ho-act="done" data-ho-id="${h.id}">✓ ${esc(t("mark_done"))}</button>
+        <button type="button" class="mini-btn warn" data-ho-act="cancelled" data-ho-id="${h.id}">✕ ${esc(t("mark_cancel"))}</button>
+      </div>` : ""}
+    </div>`;
+  }).join("") : `<div class="kpi-sub">${esc(t("empty_ho"))}</div>`;
 
-  const feedHtml = (STATE.events || []).slice(0, 10).map(e => `
-    <div class="feed-item">
-      <span><strong>${esc(e.kind.toUpperCase())}</strong> · ${esc(e.role_name)}</span>
-      <span>${esc((e.created_at || "").slice(11, 19))}</span>
-    </div>`).join("");
+  const feedHtml = (STATE.events || []).slice(0, 14).map(e => {
+    const snippet = (e.payload && (e.payload.task || e.payload.reason || e.payload.name)) || "";
+    const hoRef = (e.payload && e.payload.handoff_id) ? Number(e.payload.handoff_id) : "";
+    return `
+    <div class="feed-item clickable" data-ev-role="${esc(e.role_id || "")}" data-ev-ho="${hoRef}">
+      <span style="display:flex;align-items:center;gap:5px;min-width:0;flex-wrap:wrap">
+        ${e.host && e.host !== "cli" ? renderHostBadge(e.host, e.host_label, e.host_color) : ""}
+        <strong>${esc(e.kind.toUpperCase())}</strong> · ${esc(e.role_name)}${snippet ? ` <span style="color:var(--dim)">${esc(snippet.slice(0, 34))}</span>` : ""}
+      </span>
+      <span style="white-space:nowrap">${esc((e.created_at || "").slice(11, 19))}</span>
+    </div>`;
+  }).join("");
 
-  body.innerHTML = `${hoHtml}<div class="card"><div class="sec-lbl">${esc(t("feed_hdr"))}</div>${feedHtml || '<div class="kpi-sub">—</div>'}</div>`;
+  body.innerHTML = `${hoControls}${hoHtml}<div class="card"><div class="sec-lbl">${esc(t("feed_hdr"))}</div>${feedHtml || '<div class="kpi-sub">—</div>'}</div>`;
+
+  body.querySelectorAll("[data-hf]").forEach(b => {
+    b.onclick = () => { HO_FILTER = b.dataset.hf; renderInspector(); };
+  });
+  const closeAllBtn = document.getElementById("close-all-ho-btn");
+  if (closeAllBtn) {
+    closeAllBtn.onclick = () => updateHandoffStatus(openHos.map(h => h.id), "done");
+  }
+  body.querySelectorAll("[data-toggle-ho]").forEach(el => {
+    el.onclick = () => {
+      const hid = Number(el.dataset.toggleHo);
+      SELECTED_HANDOFF_ID = hid;
+      if (EXPANDED_HO_IDS.has(hid)) EXPANDED_HO_IDS.delete(hid);
+      else EXPANDED_HO_IDS.add(hid);
+      renderAll();
+    };
+  });
+  body.querySelectorAll("[data-ho-act]").forEach(b => {
+    b.onclick = (ev) => {
+      ev.stopPropagation();
+      updateHandoffStatus([Number(b.dataset.hoId)], b.dataset.hoAct);
+    };
+  });
+  body.querySelectorAll("[data-jump-role]").forEach(b => {
+    b.onclick = (ev) => { ev.stopPropagation(); selectRole(b.dataset.jumpRole, "persona"); };
+  });
+  body.querySelectorAll("[data-copy]").forEach(el => {
+    el.onclick = (ev) => { ev.stopPropagation(); copyText(el.dataset.copy); };
+  });
+  body.querySelectorAll("[data-ev-role]").forEach(el => {
+    el.onclick = () => {
+      const hoRef = Number(el.dataset.evHo);
+      if (hoRef) {
+        SELECTED_HANDOFF_ID = hoRef;
+        EXPANDED_HO_IDS.add(hoRef);
+        renderAll();
+      } else if (el.dataset.evRole) {
+        selectRole(el.dataset.evRole, "persona");
+      }
+    };
+  });
 }
 
 function setReplayStep(idx){
@@ -1243,6 +1674,25 @@ document.querySelectorAll(".tab").forEach(el => {
 });
 document.getElementById("lang-sel").onchange = (e) => { LANG = e.target.value; renderAll(); };
 document.getElementById("replay-btn").onclick = toggleReplay;
+document.getElementById("hist-lines-btn").onclick = () => { SHOW_DONE_BEAMS = !SHOW_DONE_BEAMS; renderAll(); };
+document.getElementById("ticker-role").onclick = () => {
+  const sp = effectiveSpotlight();
+  if (sp && sp.role_id) selectRole(sp.role_id, "persona");
+};
+document.getElementById("kpi-roles-card").onclick = () => { ACTIVE_TAB = "persona"; renderInspector(); };
+document.getElementById("kpi-budget-card").onclick = () => {
+  const sp = effectiveSpotlight();
+  if (sp && sp.role_id) selectRole(sp.role_id, "persona");
+};
+document.getElementById("kpi-excl-card").onclick = () => {
+  MEM_FILTER = "private";
+  ACTIVE_TAB = "memory";
+  renderAll();
+};
+document.getElementById("kpi-mem-card").onclick = () => {
+  ACTIVE_TAB = "handoffs";
+  renderInspector();
+};
 
 const QS = new URLSearchParams(window.location.search);
 if (QS.get("lang") && STATE.i18n && STATE.i18n[QS.get("lang")]) LANG = QS.get("lang");
@@ -1253,6 +1703,11 @@ if (QS.get("step") !== null && STATE.replay_steps && STATE.replay_steps[Number(Q
   SELECTED_ROLE = STATE.replay_steps[REPLAY_IDX].role_id;
 }
 
+function stateSig(st){
+  if (!st) return "";
+  return JSON.stringify([st.metrics, st.spotlight, st.spotlights, st.roles, st.handoffs, st.memories, st.events]);
+}
+let LAST_STATE_SIG = stateSig(STATE);
 renderAll();
 
 if (IS_LIVE && !STATE.demo) {
@@ -1261,6 +1716,9 @@ if (IS_LIVE && !STATE.demo) {
       const res = await fetch(`${API_BASE}/api/state`, { cache: "no-store" });
       if (!res.ok) return;
       const fresh = await res.json();
+      const nextSig = stateSig(fresh);
+      if (nextSig === LAST_STATE_SIG) return;
+      LAST_STATE_SIG = nextSig;
       const prevRole = SELECTED_ROLE;
       STATE = fresh;
       if (!STATE.roles.some(r => r.id === prevRole)) {
@@ -1285,6 +1743,51 @@ def render_html(state: dict, *, live: bool = False, api_base: str = "") -> str:
         .replace("__API_BASE__", json.dumps(api_base, ensure_ascii=False))
         .replace("__INITIAL_STATE__", safe_json)
     )
+
+
+def _mutate_handoff_status(ctx: scope.Scope, payload: dict) -> dict:
+    status = str(payload.get("status") or "").strip()
+    if status not in ("accepted", "done", "cancelled"):
+        raise scope.Error("invalid_handoff_status")
+    raw_ids = payload.get("ids")
+    if isinstance(raw_ids, list) and raw_ids:
+        ids = [int(x) for x in raw_ids]
+    elif payload.get("id") is not None:
+        ids = [int(payload["id"])]
+    else:
+        raise scope.Error("missing_handoff_id")
+    updated = []
+    with scope.locked(ctx.directory):
+        scope.materialize(ctx)
+        with store.database(ctx.directory) as db:
+            for hid in ids:
+                if status == "accepted":
+                    res = handoffs.accept(ctx, db, hid)["handoff"]
+                elif status == "done":
+                    res = handoffs.done(ctx, db, hid)["handoff"]
+                else:
+                    res = handoffs.cancel(ctx, db, hid)["handoff"]
+                updated.append(res)
+    return {"updated": updated, "count": len(updated)}
+
+
+def _mutate_role_state(ctx: scope.Scope, payload: dict) -> dict:
+    role_id = str(payload.get("id") or "").strip()
+    status = str(payload.get("status") or "").strip()
+    if not role_id or status not in ("active", "dormant"):
+        raise scope.Error("invalid_status")
+    with scope.locked(ctx.directory):
+        scope.materialize(ctx)
+        return roles.state(ctx, role_id, status)
+
+
+def _read_json_body(handler: BaseHTTPRequestHandler) -> dict:
+    length = int(handler.headers.get("Content-Length") or 0)
+    raw = handler.rfile.read(min(length, 65536)).decode("utf8", errors="replace")
+    data = json.loads(raw or "{}")
+    if not isinstance(data, dict):
+        raise ValueError("expected_json_object")
+    return data
 
 
 def _hub_meta_path() -> Path:
@@ -1519,6 +2022,22 @@ def build_hub_server(
                 url = f"{base_url_holder[0]}/{urllib.parse.quote(slug)}"
                 self._send(json.dumps({"slug": slug, "url": url}, ensure_ascii=False).encode("utf8"), "application/json; charset=utf-8")
                 return
+            segs = [urllib.parse.unquote(s) for s in parsed.path.strip("/").split("/") if s]
+            if len(segs) >= 3:
+                slug = segs[0]
+                rest = "/" + "/".join(segs[1:])
+                ctx = _ctx_for_slug(slug)
+                if ctx is None:
+                    self._send(b'{"error":"project_not_found"}', "application/json; charset=utf-8", HTTPStatus.NOT_FOUND)
+                    return
+                if rest in ("/api/handoff/status", "/api/role/state"):
+                    try:
+                        body = _read_json_body(self)
+                        res = _mutate_handoff_status(ctx, body) if rest == "/api/handoff/status" else _mutate_role_state(ctx, body)
+                        self._send(json.dumps(res, ensure_ascii=False).encode("utf8"), "application/json; charset=utf-8")
+                    except (ValueError, scope.Error) as exc:
+                        self._send(json.dumps({"error": str(exc)}).encode("utf8"), "application/json; charset=utf-8", HTTPStatus.BAD_REQUEST)
+                    return
             self._send(b'{"error":"not_found"}', "application/json; charset=utf-8", HTTPStatus.NOT_FOUND)
 
     server = ThreadingHTTPServer((bind_host, chosen_port), HubHandler)
@@ -1595,6 +2114,18 @@ def build_server(
                     result = run_search(reader, q)
                     self._send(json.dumps(result, ensure_ascii=False).encode("utf8"), "application/json; charset=utf-8")
                 except scope.Error as exc:
+                    self._send(json.dumps({"error": str(exc)}).encode("utf8"), "application/json; charset=utf-8", HTTPStatus.BAD_REQUEST)
+                return
+            self._send(b'{"error":"not_found"}', "application/json; charset=utf-8", HTTPStatus.NOT_FOUND)
+
+        def do_POST(self) -> None:
+            parsed = urllib.parse.urlparse(self.path)
+            if not demo and parsed.path in ("/api/handoff/status", "/api/role/state"):
+                try:
+                    body = _read_json_body(self)
+                    res = _mutate_handoff_status(ctx, body) if parsed.path == "/api/handoff/status" else _mutate_role_state(ctx, body)
+                    self._send(json.dumps(res, ensure_ascii=False).encode("utf8"), "application/json; charset=utf-8")
+                except (ValueError, scope.Error) as exc:
                     self._send(json.dumps({"error": str(exc)}).encode("utf8"), "application/json; charset=utf-8", HTTPStatus.BAD_REQUEST)
                 return
             self._send(b'{"error":"not_found"}', "application/json; charset=utf-8", HTTPStatus.NOT_FOUND)

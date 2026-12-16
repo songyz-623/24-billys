@@ -1,6 +1,7 @@
 """High-level Billy v2 workflow engine: route, token-budgeted Subagent brief, atomic finish, and dashboard."""
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from uuid import uuid4
@@ -192,6 +193,9 @@ def brief(
         if inbox:
             active_handoff = inbox[0]
 
+    if active_handoff and active_handoff["to_role"] == role_id and active_handoff["status"] == "pending":
+        active_handoff = handoffs.accept(ctx, db, active_handoff["id"])["handoff"]
+
     handoff_lines = []
     if active_handoff:
         handoff_lines.append(f"## 上一棒交接单 (#{active_handoff['id']} 来自 {active_handoff['from_name']})")
@@ -314,10 +318,48 @@ def finish(
     task = memory.required(task)
     outcome = memory.required(outcome)
 
-    # 1. Close incoming handoff if provided
+    # 1. Close incoming handoff(s): explicit complete_handoff_id, or auto-close accepted/briefed handoffs
     closed_handoff = None
+    closed_handoff_ids: list[int] = []
     if complete_handoff_id is not None:
         closed_handoff = handoffs.done(ctx, db, complete_handoff_id)["handoff"]
+        closed_handoff_ids.append(closed_handoff["id"])
+    else:
+        to_close: list[int] = []
+        for row in db.execute(
+            "SELECT id FROM handoffs WHERE project=? AND to_role=? AND status='accepted' ORDER BY id ASC",
+            (ctx.project, role_id),
+        ).fetchall():
+            to_close.append(row["id"])
+        last_duty = db.execute(
+            "SELECT kind, payload FROM events WHERE project=? AND role_id=? AND kind IN ('brief','finish','abort') "
+            "ORDER BY id DESC LIMIT 1",
+            (ctx.project, role_id),
+        ).fetchone()
+        if last_duty and last_duty["kind"] == "brief":
+            try:
+                b_payload = json.loads(last_duty["payload"] or "{}")
+            except ValueError:
+                b_payload = {}
+            bhid = b_payload.get("handoff_id")
+            if isinstance(bhid, int) and bhid not in to_close:
+                hrow = db.execute(
+                    "SELECT id FROM handoffs WHERE id=? AND project=? AND to_role=? AND status IN ('pending','accepted')",
+                    (bhid, ctx.project, role_id),
+                ).fetchone()
+                if hrow:
+                    to_close.append(hrow["id"])
+        if role_id == roles.MASTER:
+            for row in db.execute(
+                "SELECT id FROM handoffs WHERE project=? AND to_role=? AND status='pending' ORDER BY id ASC",
+                (ctx.project, role_id),
+            ).fetchall():
+                if row["id"] not in to_close:
+                    to_close.append(row["id"])
+        for hid in to_close:
+            closed = handoffs.done(ctx, db, hid)["handoff"]
+            closed_handoff_ids.append(closed["id"])
+            closed_handoff = closed
 
     # 2. Emit outgoing handoff (defaults to Billy if deliverables/risks/next_action exist or to_role specified)
     created_handoff = None
@@ -424,6 +466,7 @@ def finish(
         "role_id": role_id,
         "role_name": card["name"],
         "closed_handoff_id": closed_handoff["id"] if closed_handoff else None,
+        "closed_handoff_ids": closed_handoff_ids,
         "created_handoff": created_handoff,
         "saved_memory_ids": saved_memory_ids,
         "abilities_learned": learned,

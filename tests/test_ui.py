@@ -331,3 +331,89 @@ class SpotlightUITests(BillyCase):
                 )
                 self.assertEqual(r_stop.returncode, 0, r_stop.stderr)
             self.assertIsNone(ui_server._probe_hub("127.0.0.1", free_port))
+
+    def test_session_agent_provenance_no_id_boxes_and_interactive_apis(self):
+        self.enable()
+        des = self.call(
+            "role.ensure",
+            occupation="设计师",
+            scope_do="UI specs",
+            origin_sid="sess_origin_agy",
+        )["id"]
+        eng = self.call("role.ensure", occupation="工程师", scope_do="API impl")["id"]
+
+        # Record multi-agent provenance across Antigravity, Claude Code, and Codex
+        fin_des = self.call(
+            "workflow.finish",
+            role=des,
+            task="Design dark palette",
+            outcome="Shipped tokens",
+            to_role=eng,
+            deliverables=["tokens.css"],
+            remember=["Prefer crisp pixel borders"],
+            sid="sess_claude_01",
+            turn="t_1",
+            host="claude-code",
+        )
+        h1_id = fin_des["created_handoff"]["id"]
+        self.call(
+            "memory.put",
+            owner=eng,
+            conclusion="Use SQLite WAL mode",
+            visibility="private",
+            importance=4,
+            source_sid="sess_codex_99",
+            source_host="codex",
+        )
+
+        ctx = scope.resolve(cwd=self.cwd)
+        with store.database(ctx.directory) as db:
+            state = ui_state.collect_state(ctx, db)
+
+        self.assertNotIn("hosts", state)
+        by_id = {r["id"]: r for r in state["roles"]}
+        des_sessions = {s["sid"]: s for s in by_id[des]["sessions"]}
+        self.assertIn("sess_claude_01", des_sessions)
+        self.assertEqual(des_sessions["sess_claude_01"]["host"], "claude-code")
+        self.assertEqual(des_sessions["sess_claude_01"]["host_label"], "Claude Code")
+        self.assertIn("sess_origin_agy", des_sessions)
+
+        eng_sessions = {s["sid"]: s for s in by_id[eng]["sessions"]}
+        self.assertIn("sess_codex_99", eng_sessions)
+        self.assertEqual(eng_sessions["sess_codex_99"]["host_label"], "Codex")
+        self.assertEqual(state["handoffs"][0]["source_host_label"], "Claude Code")
+
+        # Verify HTML removes blocking #ID boxes and includes interactive controls
+        html_doc = ui_server.render_html(state, live=True)
+        self.assertNotIn("topBadges", html_doc)
+        self.assertIn("ho-beam-hit", html_doc)
+        self.assertIn("stage-tooltip", html_doc)
+        self.assertIn("kpi-roles-card", html_doc)
+        self.assertIn("/api/handoff/status", html_doc)
+        self.assertIn("/api/role/state", html_doc)
+
+        # Verify all 9 languages carry new interactive & provenance i18n keys
+        for lang_code in i18n.SUPPORTED_LANGS:
+            for key in ("sessions", "history_lines", "ho_open", "mark_done", "close_all", "copied"):
+                self.assertIn(key, i18n.UI_STRINGS[lang_code])
+
+        # Verify interactive POST APIs work against live server
+        server, url = ui_server.build_server(ctx, bind_host="127.0.0.1", port=0, strict_port=True)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            res_ho = ui_server._post_json(url + "/api/handoff/status", {"ids": [h1_id], "status": "done"})
+            self.assertEqual(res_ho["count"], 1)
+            self.assertEqual(res_ho["updated"][0]["status"], "done")
+
+            res_role = ui_server._post_json(url + "/api/role/state", {"id": eng, "status": "dormant"})
+            self.assertEqual(res_role["status"], "dormant")
+
+            with urllib.request.urlopen(url + "/api/state") as resp:
+                fresh = json.loads(resp.read().decode("utf8"))
+            self.assertEqual(fresh["metrics"]["pending_handoffs"], 0)
+            self.assertEqual(fresh["metrics"]["dormant_roles"], 1)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)

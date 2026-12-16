@@ -8,6 +8,7 @@ import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import adapters
 import handoffs
 import i18n
 import memory
@@ -87,6 +88,34 @@ PROFESSION_PRESETS = (
      "hood", "plain", "hoodie", "terminal", "#36f199", 2, "#36f199"),
 )
 PRESET_BY_NAME = {p[0]: p for p in PROFESSION_PRESETS}
+
+
+HOST_BADGES: dict[str, tuple[str, str]] = {
+    "antigravity": ("Antigravity", "#38e8ff"),
+    "claude-code": ("Claude Code", "#ff944d"),
+    "codex": ("Codex", "#36f199"),
+    "cursor": ("Cursor", "#60a5fa"),
+    "opencode": ("OpenCode", "#b78bfa"),
+    "trae": ("Trae", "#f472b6"),
+    "hermes": ("Hermes", "#f5c451"),
+    "kimi": ("Kimi", "#5eead4"),
+    "gemini": ("Gemini CLI", "#818cf8"),
+    "copilot": ("Copilot", "#a3e635"),
+    "cli": ("CLI", "#8f9db8"),
+}
+
+ORIGIN_SID_RE = re.compile(r"来源会话[：:]\s*([^\s\n]+)")
+
+
+def _host_meta(raw_host: str | None) -> tuple[str, str, str]:
+    hid = (raw_host or "cli").strip().lower() or "cli"
+    if hid in HOST_BADGES:
+        label, color = HOST_BADGES[hid]
+        return hid, label, color
+    ad = adapters.ADAPTERS.get(hid)
+    if ad:
+        return hid, ad.display_name, "#8f9db8"
+    return hid, hid.upper(), "#8f9db8"
 
 
 def _approx_tokens(text: str) -> int:
@@ -241,6 +270,11 @@ def collect_state(
     all_cards = roles.cards(ctx)
     card_by_id = {c["id"]: c for c in all_cards}
     all_handoffs = handoffs.listing(ctx, db, limit=40)["handoffs"]
+    for h in all_handoffs:
+        sh, sh_lbl, sh_col = _host_meta(h.get("source_host"))
+        h["source_host"] = sh
+        h["source_host_label"] = sh_lbl
+        h["source_host_color"] = sh_col
     drafts = role_skills.list_drafts(ctx)["drafts"]
     search_mode = store.search_mode(db)
 
@@ -266,6 +300,10 @@ def collect_state(
         item = memory.item(row)
         owner = item["owner"]
         granted = grants_map.get(item["id"], [])
+        sh, sh_lbl, sh_col = _host_meta(item.get("source_host"))
+        item["source_host"] = sh
+        item["source_host_label"] = sh_lbl
+        item["source_host_color"] = sh_col
         item["owner_name"] = card_by_id.get(owner, {}).get("name", owner)
         item["granted_readers"] = granted
         item["granted_names"] = [card_by_id.get(r, {}).get("name", r) for r in granted]
@@ -276,7 +314,7 @@ def collect_state(
 
     # Recent team activity events
     event_rows = db.execute(
-        "SELECT id, kind, role_id, payload, created_at FROM events "
+        "SELECT id, host, kind, role_id, payload, created_at FROM events "
         "WHERE project=? ORDER BY id DESC LIMIT 40",
         (ctx.project,),
     ).fetchall()
@@ -287,14 +325,167 @@ def collect_state(
         except ValueError:
             payload = {}
         rid = r["role_id"] or ""
+        eh, eh_lbl, eh_col = _host_meta(r["host"])
         events_list.append({
             "id": r["id"],
+            "host": eh,
+            "host_label": eh_lbl,
+            "host_color": eh_col,
             "kind": r["kind"],
             "role_id": rid,
             "role_name": card_by_id.get(rid, {}).get("name", rid or "Billy"),
             "payload": payload,
             "created_at": r["created_at"],
         })
+
+    # Per-role session & agent-host provenance aggregation
+    role_sess_map: dict[str, dict[tuple[str, str], dict]] = {}
+    role_host_seen: dict[str, set[str]] = {}
+    sid_host_lookup: dict[str, tuple[str, str]] = {}
+    for srow in db.execute(
+        "SELECT host, sid, created_at FROM sessions WHERE project=? ORDER BY ident DESC",
+        (ctx.project,),
+    ).fetchall():
+        sh, _, _ = _host_meta(srow["host"])
+        prev = sid_host_lookup.get(srow["sid"])
+        if prev is None or (prev[0] == "cli" and sh != "cli"):
+            sid_host_lookup[srow["sid"]] = (sh, srow["created_at"] or "")
+
+    def _touch_session(
+        rid: str,
+        raw_host: str | None,
+        sid: str,
+        *,
+        source: str,
+        summary: str = "",
+        ts: str = "",
+        inc_action: int = 0,
+        inc_memory: int = 0,
+        inc_handoff: int = 0,
+    ) -> None:
+        sid = (sid or "").strip()
+        if not rid or not sid:
+            return
+        sh, sh_lbl, sh_col = _host_meta(raw_host)
+        if sh == "cli" and sid in sid_host_lookup and sid_host_lookup[sid][0] != "cli":
+            sh, sh_lbl, sh_col = _host_meta(sid_host_lookup[sid][0])
+        role_host_seen.setdefault(rid, set()).add(sh)
+        bucket = role_sess_map.setdefault(rid, {})
+        key = (sh, sid)
+        # Upgrade an earlier 'cli' fallback entry for the same sid when a real agent host is known
+        if sh != "cli" and ("cli", sid) in bucket and key not in bucket:
+            migrated = bucket.pop(("cli", sid))
+            migrated["host"] = sh
+            migrated["host_label"] = sh_lbl
+            migrated["host_color"] = sh_col
+            bucket[key] = migrated
+        entry = bucket.get(key)
+        if entry is None:
+            entry = {
+                "sid": sid,
+                "host": sh,
+                "host_label": sh_lbl,
+                "host_color": sh_col,
+                "sources": [],
+                "summary": "",
+                "last_seen": "",
+                "action_count": 0,
+                "memory_count": 0,
+                "handoff_count": 0,
+            }
+            bucket[key] = entry
+        if source and source not in entry["sources"]:
+            entry["sources"].append(source)
+        if summary and not entry["summary"]:
+            entry["summary"] = summary
+        if ts and ts > entry["last_seen"]:
+            entry["last_seen"] = ts
+        entry["action_count"] += inc_action
+        entry["memory_count"] += inc_memory
+        entry["handoff_count"] += inc_handoff
+
+    for arow in db.execute(
+        """SELECT s.host, s.sid, s.created_at, a.role_id, t.topic, t.outcome, a.action
+           FROM actions a
+           JOIN turns t ON a.turn = t.ident
+           JOIN sessions s ON t.session = s.ident
+           WHERE s.project=?
+           ORDER BY t.ident DESC, a.rowid DESC""",
+        (ctx.project,),
+    ).fetchall():
+        _touch_session(
+            arow["role_id"],
+            arow["host"],
+            arow["sid"],
+            source="action",
+            summary=arow["topic"] or arow["action"] or arow["outcome"] or "",
+            ts=arow["created_at"] or "",
+            inc_action=1,
+        )
+
+    for grow in db.execute(
+        """SELECT s.host, s.sid, s.created_at, g.role_id, g.kind
+           FROM growth g
+           JOIN sessions s ON g.session = s.ident
+           WHERE s.project=?
+           ORDER BY g.rowid DESC""",
+        (ctx.project,),
+    ).fetchall():
+        _touch_session(
+            grow["role_id"],
+            grow["host"],
+            grow["sid"],
+            source=grow["kind"] or "growth",
+            ts=grow["created_at"] or "",
+        )
+
+    for m in memories_list:
+        if m.get("source_sid"):
+            _touch_session(
+                m["owner"],
+                m.get("source_host"),
+                m["source_sid"],
+                source="memory",
+                summary=m["conclusion"][:80],
+                ts=m.get("updated_at") or m.get("created_at") or "",
+                inc_memory=1,
+            )
+        elif m.get("source_host") and m["source_host"] != "cli":
+            role_host_seen.setdefault(m["owner"], set()).add(m["source_host"])
+
+    for h in all_handoffs:
+        if h.get("source_sid"):
+            _touch_session(
+                h["from_role"],
+                h.get("source_host"),
+                h["source_sid"],
+                source="handoff",
+                summary=h.get("task_title") or "",
+                ts=h.get("created_at") or "",
+                inc_handoff=1,
+            )
+        elif h.get("source_host") and h["source_host"] != "cli":
+            role_host_seen.setdefault(h["from_role"], set()).add(h["source_host"])
+
+    for e in events_list:
+        if e["role_id"] and e["host"] != "cli":
+            role_host_seen.setdefault(e["role_id"], set()).add(e["host"])
+        orig_sid = (e["payload"] or {}).get("origin_sid")
+        if e["role_id"] and orig_sid:
+            _touch_session(
+                e["role_id"],
+                e["host"],
+                orig_sid,
+                source="born",
+                ts=e["created_at"] or "",
+            )
+
+    for c in all_cards:
+        m_orig = ORIGIN_SID_RE.search(c.get("background") or "")
+        if m_orig:
+            osid = m_orig.group(1)
+            ohost, ots = sid_host_lookup.get(osid, ("cli", ""))
+            _touch_session(c["id"], ohost, osid, source="born", ts=ots)
 
     ho_in: dict[str, int] = {}
     ho_out: dict[str, int] = {}
@@ -418,6 +609,18 @@ def collect_state(
         rid = c["id"]
         counts = mem_counts.get(rid, {"private": 0, "shared": 0, "public": 0})
         sprite_kind, avatar_spec = resolve_avatar(c, idx, seen_sigs)
+        sess_list = sorted(
+            role_sess_map.get(rid, {}).values(),
+            key=lambda x: (x["last_seen"], x["action_count"] + x["memory_count"] + x["handoff_count"]),
+            reverse=True,
+        )[:20]
+        raw_hosts = sorted(role_host_seen.get(rid, set()))
+        if len(raw_hosts) > 1 and "cli" in raw_hosts:
+            raw_hosts = [h for h in raw_hosts if h != "cli"]
+        agent_hosts = [
+            {"id": h_id, "label": h_lbl, "color": h_col}
+            for h_id, h_lbl, h_col in (_host_meta(h) for h in raw_hosts)
+        ]
         roles_payload.append({
             "id": rid,
             "name": c["name"],
@@ -440,6 +643,9 @@ def collect_state(
             "public_memories": counts["public"],
             "handoffs_in": ho_in.get(rid, 0),
             "handoffs_out": ho_out.get(rid, 0),
+            "sessions": sess_list,
+            "session_count": len(sess_list),
+            "agent_hosts": agent_hosts,
         })
 
     # Exclusive memory isolation stats for the persona in The Spot
@@ -463,7 +669,7 @@ def collect_state(
     project_name = Path(ctx.project).name if ctx.project and ctx.project != "*" else "global"
     active_count = sum(1 for r in roles_payload if r["status"] == "active")
     dormant_count = sum(1 for r in roles_payload if r["status"] == "dormant")
-    pending_handoffs = sum(1 for h in all_handoffs if h["status"] == "pending")
+    pending_handoffs = sum(1 for h in all_handoffs if h["status"] in ("pending", "accepted"))
 
     return {
         "version": "2.4.2",
@@ -638,6 +844,7 @@ def create_demo_workspace() -> tuple[tempfile.TemporaryDirectory, scope.Scope, l
             ],
             sid="sess_des_01",
             turn="t_design_01",
+            host="antigravity",
         )
 
         # Architect records peer-shared decision granted to Engineer & QA + own exclusive note
@@ -651,6 +858,7 @@ def create_demo_workspace() -> tuple[tempfile.TemporaryDirectory, scope.Scope, l
             category="decision",
             importance=5,
             source_sid="sess_arc_02",
+            source_host="claude-code",
         )
         memory.share(ctx, db, arch_mem["id"], [engineer["id"], qa["id"]])
 
@@ -664,6 +872,7 @@ def create_demo_workspace() -> tuple[tempfile.TemporaryDirectory, scope.Scope, l
             category="pattern",
             importance=4,
             source_sid="sess_arc_02",
+            source_host="claude-code",
         )
         workflow.finish(
             ctx, db,
@@ -672,6 +881,7 @@ def create_demo_workspace() -> tuple[tempfile.TemporaryDirectory, scope.Scope, l
             outcome="Locked IANA tzid + local wall-clock RRULE storage contract for Engineer & QA.",
             sid="sess_arc_02",
             turn="t_arc_01",
+            host="claude-code",
         )
 
         # 2. Engineer takes The Spot -> picks up Handoff #1 -> emits Handoff #2 to QA
@@ -709,6 +919,7 @@ def create_demo_workspace() -> tuple[tempfile.TemporaryDirectory, scope.Scope, l
             complete_handoff_id=h1_id,
             sid="sess_eng_03",
             turn="t_eng_02",
+            host="codex",
         )
 
         # 3. QA steps into The Spot -> verifies DST & logs team-wide P5 pitfall
@@ -724,6 +935,7 @@ def create_demo_workspace() -> tuple[tempfile.TemporaryDirectory, scope.Scope, l
             category="pitfall",
             importance=5,
             source_sid="sess_qa_04",
+            source_host="cursor",
         )
         memory.put(
             ctx, db,
@@ -735,6 +947,7 @@ def create_demo_workspace() -> tuple[tempfile.TemporaryDirectory, scope.Scope, l
             category="fact",
             importance=3,
             source_sid="sess_qa_04",
+            source_host="cursor",
         )
 
         role_skills.draft(
