@@ -105,6 +105,24 @@ def detect_host() -> str:
     return "cli"
 
 
+def detect_sid() -> str:
+    """Auto-detect current host or Subagent session ID from environment when available (never fabricated)."""
+    for env_key in (
+        "BILLY_SID",
+        "ANTIGRAVITY_CONVERSATION_ID",
+        "CODEX_THREAD_ID",
+        "CLAUDE_SESSION_ID",
+        "CLAUDE_CODE_SESSION_ID",
+        "OPENCODE_SESSION_ID",
+        "GEMINI_SESSION_ID",
+        "CURSOR_SESSION_ID",
+    ):
+        val = (os.environ.get(env_key) or "").strip()
+        if val and not any(ch.isspace() for ch in val) and len(val) <= 128:
+            return val
+    return ""
+
+
 def host_id(host: str | None = None) -> str:
     name = detect_host() if host is None else host.strip().lower()
     if not HOST_PATTERN.fullmatch(name):

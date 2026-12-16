@@ -139,6 +139,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "sess_actions": "Role Actions",
         "sess_turns": "Recorded Turns",
         "sess_growth": "Persona Growth",
+        "subagents_lbl": "Subagents",
+        "main_sess": "Main Session",
     },
     "zh-CN": {
         "team_pill": "项目统一 .billy/ 团队",
@@ -200,6 +202,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "sess_actions": "角色执行记录",
         "sess_turns": "记录轮次",
         "sess_growth": "角色成长",
+        "subagents_lbl": "派生 Subagents",
+        "main_sess": "主会话",
     },
     "zh-TW": {
         "team_pill": "專案統一 .billy/ 團隊",
@@ -261,6 +265,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "sess_actions": "角色執行紀錄",
         "sess_turns": "紀錄輪次",
         "sess_growth": "角色成長",
+        "subagents_lbl": "派生 Subagents",
+        "main_sess": "主會話",
     },
     "ja": {
         "team_pill": "統一 .billy/ チーム",
@@ -323,6 +329,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "sess_actions": "ロール実行履歴",
         "sess_turns": "記録ターン",
         "sess_growth": "ロール成長",
+        "subagents_lbl": "Subagents",
+        "main_sess": "メイン会話",
     },
     "ko": {
         "team_pill": "통합 .billy/ 팀",
@@ -385,6 +393,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "sess_actions": "역할 활동",
         "sess_turns": "기록된 턴",
         "sess_growth": "역할 성장",
+        "subagents_lbl": "Subagents",
+        "main_sess": "메인 세션",
     },
     "es": {
         "team_pill": "Equipo .billy/ Unificado",
@@ -447,6 +457,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "sess_actions": "Acciones",
         "sess_turns": "Turnos",
         "sess_growth": "Evolución",
+        "subagents_lbl": "Subagents",
+        "main_sess": "Sesión Principal",
     },
     "tr": {
         "team_pill": "Birleşik .billy/ Ekibi",
@@ -509,6 +521,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "sess_actions": "Rol İşlemleri",
         "sess_turns": "Turlar",
         "sess_growth": "Gelişim",
+        "subagents_lbl": "Subagents",
+        "main_sess": "Ana Oturum",
     },
     "ru": {
         "team_pill": "Единая команда .billy/",
@@ -571,6 +585,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "sess_actions": "Действия ролей",
         "sess_turns": "Ходы",
         "sess_growth": "Рост роли",
+        "subagents_lbl": "Subagents",
+        "main_sess": "Основной чат",
     },
     "vi": {
         "team_pill": "Đội .billy/ Thống Nhất",
@@ -633,5 +649,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "sess_actions": "Hành động vai trò",
         "sess_turns": "Các lượt ghi",
         "sess_growth": "Phát triển vai trò",
+        "subagents_lbl": "Subagents",
+        "main_sess": "Phiên Chính",
     },
 }

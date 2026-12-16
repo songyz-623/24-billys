@@ -347,6 +347,24 @@ svg#arena{width:100%;height:100%;max-height:480px;display:block;user-select:none
   padding:9px 11px;background:#0a1324;border:1px dashed var(--border-light);
   font-size:12px;line-height:1.5;color:var(--muted);
 }
+.subagent-bar{
+  padding:8px 14px;background:#080c17;border-bottom:2px solid var(--border);
+  display:flex;align-items:center;gap:6px;flex-wrap:wrap;
+}
+.subagent-lbl{
+  font-family:var(--px-font);font-size:10px;font-weight:800;color:var(--dim);
+  text-transform:uppercase;letter-spacing:.06em;margin-right:2px;
+}
+.sub-pill{
+  cursor:pointer;display:inline-flex;align-items:center;gap:5px;padding:3px 8px;
+  font-family:var(--px-font);font-size:10.5px;font-weight:700;
+  background:#10172b;border:2px solid var(--border);color:var(--muted);
+}
+.sub-pill:hover{border-color:var(--cyan);color:#fff;}
+.sub-pill.active{background:#0e2536;border-color:var(--cyan);color:var(--cyan);}
+.sub-pill.main.active{background:#291f0a;border-color:var(--gold);color:#ffe484;}
+.sub-cnt{font-size:9.5px;color:var(--dim);}
+.sub-pill.active .sub-cnt{color:inherit;opacity:.85;}
 .role-link{
   cursor:pointer;color:var(--text);background:none;border:none;padding:0;
   font:inherit;text-decoration:underline;text-decoration-color:rgba(245,196,81,.45);text-underline-offset:2px;
@@ -500,6 +518,7 @@ svg#arena{width:100%;height:100%;max-height:480px;display:block;user-select:none
       </div>
     </div>
     <div id="modal-tabs" class="modal-tabs"></div>
+    <div id="modal-subagents" class="subagent-bar" style="display:none"></div>
     <div id="modal-body" class="modal-body"></div>
   </div>
 </div>
@@ -599,6 +618,8 @@ function buildLocalSessionDetail(sid, host){
     memories: mems,
     isolated_memories: isolated,
     handoffs: hos,
+    subagents: [],
+    active_subagent: null,
     transcript: { status: "unavailable", source: resolvedHost, messages: [], truncated: false, total_messages: 0 },
   };
 }
@@ -606,23 +627,30 @@ function renderSessionModal(){
   const modal = document.getElementById("sess-modal");
   const titleEl = document.getElementById("modal-title");
   const tabsEl = document.getElementById("modal-tabs");
+  const subEl = document.getElementById("modal-subagents");
   const bodyEl = document.getElementById("modal-body");
   if (!modal || !titleEl || !tabsEl || !bodyEl) return;
   if (MODAL_LOADING) {
     modal.classList.add("open");
-    tabsEl.innerHTML = "";
+    if (!MODAL_DATA) {
+      tabsEl.innerHTML = "";
+      if (subEl) subEl.style.display = "none";
+    }
     bodyEl.innerHTML = `<div class="modal-note">${esc(t("loading"))}</div>`;
     return;
   }
   if (!MODAL_DATA) return;
   const d = MODAL_DATA;
   modal.classList.add("open");
-  titleEl.innerHTML = `${renderHostBadge(d.host, d.host_label, d.host_color)}<span class="modal-sid">${esc(d.sid)}</span>`;
+  const activeSubObj = d.active_subagent ? (d.subagents || []).find(s => s.id === d.active_subagent) : null;
+  const shownSid = activeSubObj ? activeSubObj.id : d.sid;
+  titleEl.innerHTML = `${renderHostBadge(d.host, d.host_label, d.host_color)}${activeSubObj ? `<span class="badge accepted">${esc(activeSubObj.label)}</span>` : ""}<span class="modal-sid">${esc(shownSid)}</span>`;
   const copyBtn = document.getElementById("modal-copy-btn");
-  if (copyBtn) copyBtn.onclick = () => copyText(d.sid);
+  if (copyBtn) copyBtn.onclick = () => copyText(shownSid);
 
   const tr = d.transcript || { status: "unavailable", messages: [] };
   const msgCount = (tr.messages || []).length;
+  const subList = d.subagents || [];
   const billyCount = (d.turns || []).length + (d.actions || []).length + (d.memories || []).length + (d.handoffs || []).length;
 
   tabsEl.innerHTML = `
@@ -631,6 +659,25 @@ function renderSessionModal(){
   tabsEl.querySelectorAll("[data-mtab]").forEach(el => {
     el.onclick = () => { MODAL_TAB = el.dataset.mtab; renderSessionModal(); };
   });
+
+  if (subEl) {
+    if (subList.length > 0) {
+      subEl.style.display = "flex";
+      subEl.innerHTML = `<span class="subagent-lbl">${esc(t("subagents_lbl"))} (${subList.length})</span>`
+        + `<button type="button" class="sub-pill main ${!d.active_subagent ? "active" : ""}" data-pick-sub="">${esc(t("main_sess"))}</button>`
+        + subList.map(s => `<button type="button" class="sub-pill ${d.active_subagent === s.id ? "active" : ""}" data-pick-sub="${esc(s.id)}" title="${esc(s.id + (s.preview ? " — " + s.preview : ""))}">${esc(s.label)} <span class="sub-cnt">${s.message_count}</span></button>`).join("");
+      subEl.querySelectorAll("[data-pick-sub]").forEach(btn => {
+        btn.onclick = () => {
+          const picked = btn.dataset.pickSub || null;
+          MODAL_TAB = "transcript";
+          openSessionModal(d.sid, d.host, picked, true);
+        };
+      });
+    } else {
+      subEl.style.display = "none";
+      subEl.innerHTML = "";
+    }
+  }
 
   if (MODAL_TAB === "transcript") {
     if (tr.status === "available" && msgCount > 0) {
@@ -724,10 +771,10 @@ function renderSessionModal(){
     };
   });
 }
-async function openSessionModal(sid, host){
+async function openSessionModal(sid, host, subagent, keepTab){
   if (!sid) return;
   const titleEl = document.getElementById("modal-title");
-  if (titleEl) titleEl.innerHTML = `<span class="modal-sid">${esc(sid)}</span>`;
+  if (titleEl && !keepTab) titleEl.innerHTML = `<span class="modal-sid">${esc(sid)}</span>`;
   if (!IS_LIVE || STATE.demo) {
     MODAL_LOADING = false;
     MODAL_DATA = buildLocalSessionDetail(sid, host);
@@ -740,6 +787,7 @@ async function openSessionModal(sid, host){
   try {
     const qs = new URLSearchParams({ sid, reader: SELECTED_ROLE || "role_billy" });
     if (host) qs.set("host", host);
+    if (subagent) qs.set("subagent", subagent);
     const res = await fetch(`${API_BASE}/api/session?${qs.toString()}`, { cache: "no-store" });
     if (res.ok) {
       MODAL_DATA = await res.json();
@@ -750,8 +798,10 @@ async function openSessionModal(sid, host){
     MODAL_DATA = buildLocalSessionDetail(sid, host);
   }
   MODAL_LOADING = false;
-  const hasMsgs = MODAL_DATA && MODAL_DATA.transcript && MODAL_DATA.transcript.status === "available" && (MODAL_DATA.transcript.messages || []).length > 0;
-  MODAL_TAB = hasMsgs ? "transcript" : "billy";
+  if (!keepTab) {
+    const hasMsgs = MODAL_DATA && MODAL_DATA.transcript && MODAL_DATA.transcript.status === "available" && (MODAL_DATA.transcript.messages || []).length > 0;
+    MODAL_TAB = hasMsgs ? "transcript" : "billy";
+  }
   renderSessionModal();
 }
 function selectRole(roleId, openTab){
@@ -2059,6 +2109,7 @@ def _load_session_detail(
     sid: str,
     host: str | None = None,
     reader: str | None = None,
+    subagent: str | None = None,
     *,
     include_transcript: bool = True,
 ) -> dict:
@@ -2071,6 +2122,7 @@ def _load_session_detail(
                 sid,
                 host=host,
                 reader=reader,
+                subagent=subagent,
                 include_transcript=include_transcript,
             )
 
@@ -2286,8 +2338,11 @@ def build_hub_server(
                 sid = (qs.get("sid") or [""])[0]
                 host = (qs.get("host") or [None])[0]
                 reader = (qs.get("reader") or [None])[0]
+                subagent = (qs.get("subagent") or [None])[0]
                 try:
-                    result = _load_session_detail(ctx, sid, host=host, reader=reader, include_transcript=True)
+                    result = _load_session_detail(
+                        ctx, sid, host=host, reader=reader, subagent=subagent, include_transcript=True
+                    )
                     self._send(json.dumps(result, ensure_ascii=False).encode("utf8"), "application/json; charset=utf-8")
                 except scope.Error as exc:
                     status = HTTPStatus.NOT_FOUND if str(exc) == "not_found" else HTTPStatus.BAD_REQUEST
@@ -2418,8 +2473,11 @@ def build_server(
                 sid = (qs.get("sid") or [""])[0]
                 host = (qs.get("host") or [None])[0]
                 reader = (qs.get("reader") or [None])[0]
+                subagent = (qs.get("subagent") or [None])[0]
                 try:
-                    result = _load_session_detail(ctx, sid, host=host, reader=reader, include_transcript=not demo)
+                    result = _load_session_detail(
+                        ctx, sid, host=host, reader=reader, subagent=subagent, include_transcript=not demo
+                    )
                     self._send(json.dumps(result, ensure_ascii=False).encode("utf8"), "application/json; charset=utf-8")
                 except scope.Error as exc:
                     status = HTTPStatus.NOT_FOUND if str(exc) == "not_found" else HTTPStatus.BAD_REQUEST

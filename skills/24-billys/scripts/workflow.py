@@ -236,7 +236,7 @@ def brief(
     exit_lines = [
         "## 退场契约（完成后必做）",
         "1. 专注职责边界内工作，不读取其他角色的私有记忆。",
-        f"2. 完成后执行 `billy finish {card['name']} --task \"...\" --outcome \"...\"` 写入交接单、提炼 0~3 条高价值总结记忆（含来源对话 ID）。",
+        f"2. 完成后执行 `billy finish {card['name']} --task \"...\" --outcome \"...\"` 写入交接单、提炼 0~3 条高价值总结记忆（若在独立 Subagent 会话中，优先传当前 Subagent 自己的会话 ID，或留空由宿主环境变量自动捕获）。",
         "3. 若提炼出可复用的项目专属工作流，可用 `billy skill draft` 生成草稿待用户转正。",
     ]
     mem_budget = max(300, budget - fixed_cost - _approx_tokens("\n".join(exit_lines)))
@@ -315,6 +315,7 @@ def finish(
     card = roles.show(ctx, role)
     role_id = card["id"]
     resolved_host = host or ctx.host
+    sid = (sid or "").strip() or scope.detect_sid()
     task = memory.required(task)
     outcome = memory.required(outcome)
 

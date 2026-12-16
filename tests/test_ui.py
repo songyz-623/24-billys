@@ -516,3 +516,148 @@ class SpotlightUITests(BillyCase):
                         os.environ.pop(k, None)
                     else:
                         os.environ[k] = v
+
+    def test_subagent_discovery_and_switching_across_claude_codex_antigravity(self):
+        import os
+        import tempfile
+
+        self.enable()
+        des = self.call("role.ensure", occupation="设计师", scope_do="UI specs")["id"]
+        be = self.call("role.ensure", occupation="后端工程师", scope_do="Backend APIs")["id"]
+        qa = self.call("role.ensure", occupation="测试", scope_do="QA")["id"]
+
+        self.call("memory.put", owner=des, conclusion="Claude main note", source_sid="cc_main_01", source_host="claude-code")
+        self.call("memory.put", owner=be, conclusion="Codex main note", source_sid="cx_main_02", source_host="codex")
+        self.call("memory.put", owner=qa, conclusion="Antigravity main note", source_sid="ag_main_03", source_host="antigravity")
+
+        with tempfile.TemporaryDirectory(prefix="billy-subagents-") as td:
+            td_path = Path(td)
+
+            # 1. Claude Code main + subagents/<agent>.jsonl
+            cc_proj = td_path / "claude" / "my-proj"
+            cc_sub = cc_proj / "cc_main_01" / "subagents"
+            cc_sub.mkdir(parents=True, exist_ok=True)
+            (cc_proj / "cc_main_01.jsonl").write_text(
+                json.dumps({"type": "user", "message": {"role": "user", "content": "主会话开始"}}) + "\n",
+                encoding="utf8",
+            )
+            (cc_sub / "agent-des1.jsonl").write_text(
+                "\n".join([
+                    json.dumps({"type": "user", "message": {"role": "user", "content": "# 聚光灯简报 · 设计师 (role_x)\n- 当前任务：设计弹窗"}}),
+                    json.dumps({"type": "assistant", "message": {"role": "assistant", "content": "已完成弹窗视觉设计"}}),
+                ]) + "\n",
+                encoding="utf8",
+            )
+
+            # 2. Codex main + child thread linked by parent_thread_id in session_meta
+            cx_day = td_path / "codex" / "sessions" / "2026" / "12" / "16"
+            cx_day.mkdir(parents=True, exist_ok=True)
+            (cx_day / "rollout-2026-12-16-cx_main_02.jsonl").write_text(
+                "\n".join([
+                    json.dumps({"type": "session_meta", "payload": {"id": "cx_main_02"}}),
+                    json.dumps({"type": "event_msg", "payload": {"type": "user_message", "message": "Codex main task"}}),
+                ]) + "\n",
+                encoding="utf8",
+            )
+            (cx_day / "rollout-2026-12-16-cx_sub_be1.jsonl").write_text(
+                "\n".join([
+                    json.dumps({
+                        "type": "session_meta",
+                        "payload": {
+                            "id": "cx_sub_be1",
+                            "source": {"subagent": {"thread_spawn": {"parent_thread_id": "cx_main_02", "agent_role": "worker"}}},
+                        },
+                    }),
+                    json.dumps({"type": "event_msg", "payload": {"type": "user_message", "message": "# 聚光灯简报 · 后端工程师 (role_be)\n实现接口"}}),
+                    json.dumps({"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "后端接口已实现"}]}}),
+                ]) + "\n",
+                encoding="utf8",
+            )
+
+            # 3. Antigravity main transcript referencing invoke_subagent -> child conversationId
+            ag_main = td_path / "ag" / "ag_main_03" / ".system_generated" / "logs"
+            ag_sub = td_path / "ag" / "ag_sub_qa1" / ".system_generated" / "logs"
+            ag_main.mkdir(parents=True, exist_ok=True)
+            ag_sub.mkdir(parents=True, exist_ok=True)
+            (ag_main / "transcript.jsonl").write_text(
+                "\n".join([
+                    json.dumps({"role": "user", "content": "帮我派发测试角色验收"}),
+                    json.dumps({
+                        "role": "assistant",
+                        "tool_calls": [{"id": "tc1", "name": "invoke_subagent", "args": {"Role": "QA Tester", "TypeName": "self"}}],
+                    }),
+                    json.dumps({
+                        "role": "tool",
+                        "tool_call_id": "tc1",
+                        "output": '{"conversationId": "ag_sub_qa1"}',
+                    }),
+                ]) + "\n",
+                encoding="utf8",
+            )
+            (ag_sub / "transcript.jsonl").write_text(
+                "\n".join([
+                    json.dumps({"role": "user", "content": "开始边界回归测试"}),
+                    json.dumps({"role": "assistant", "content": "全部 28 条用例通过"}),
+                ]) + "\n",
+                encoding="utf8",
+            )
+
+            env_keys = ("BILLY_CLAUDE_DIR", "BILLY_CODEX_DIR", "BILLY_ANTIGRAVITY_DIR", "BILLY_CODEX_RPC_DISABLE")
+            old_env = {k: os.environ.get(k) for k in env_keys}
+            os.environ["BILLY_CLAUDE_DIR"] = str(td_path / "claude")
+            os.environ["BILLY_CODEX_DIR"] = str(td_path / "codex")
+            os.environ["BILLY_ANTIGRAVITY_DIR"] = str(td_path / "ag")
+            os.environ["BILLY_CODEX_RPC_DISABLE"] = "1"
+            try:
+                ctx = scope.resolve(cwd=self.cwd)
+                server, url = ui_server.build_server(ctx, bind_host="127.0.0.1", port=0, strict_port=True)
+                thread = threading.Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                try:
+                    # Claude Code discovery + switch
+                    with urllib.request.urlopen(url + "/api/session?sid=cc_main_01&host=claude-code") as resp:
+                        d_cc = json.loads(resp.read().decode("utf8"))
+                    self.assertEqual(len(d_cc["subagents"]), 1)
+                    self.assertEqual(d_cc["subagents"][0]["id"], "agent-des1")
+                    self.assertEqual(d_cc["subagents"][0]["label"], "设计师")
+                    with urllib.request.urlopen(url + "/api/session?sid=cc_main_01&host=claude-code&subagent=agent-des1") as resp:
+                        d_cc_sub = json.loads(resp.read().decode("utf8"))
+                    self.assertEqual(d_cc_sub["active_subagent"], "agent-des1")
+                    self.assertIn("已完成弹窗视觉设计", d_cc_sub["transcript"]["messages"][1]["text"])
+
+                    # Codex discovery + switch
+                    with urllib.request.urlopen(url + "/api/session?sid=cx_main_02&host=codex") as resp:
+                        d_cx = json.loads(resp.read().decode("utf8"))
+                    self.assertEqual(len(d_cx["subagents"]), 1)
+                    self.assertEqual(d_cx["subagents"][0]["id"], "cx_sub_be1")
+                    self.assertEqual(d_cx["subagents"][0]["label"], "后端工程师")
+                    with urllib.request.urlopen(url + "/api/session?sid=cx_main_02&host=codex&subagent=cx_sub_be1") as resp:
+                        d_cx_sub = json.loads(resp.read().decode("utf8"))
+                    self.assertEqual(d_cx_sub["active_subagent"], "cx_sub_be1")
+                    self.assertIn("后端接口已实现", d_cx_sub["transcript"]["messages"][1]["text"])
+
+                    # Antigravity discovery + switch
+                    with urllib.request.urlopen(url + "/api/session?sid=ag_main_03&host=antigravity") as resp:
+                        d_ag = json.loads(resp.read().decode("utf8"))
+                    self.assertEqual(len(d_ag["subagents"]), 1)
+                    self.assertEqual(d_ag["subagents"][0]["id"], "ag_sub_qa1")
+                    self.assertEqual(d_ag["subagents"][0]["label"], "QA Tester")
+                    with urllib.request.urlopen(url + "/api/session?sid=ag_main_03&host=antigravity&subagent=ag_sub_qa1") as resp:
+                        d_ag_sub = json.loads(resp.read().decode("utf8"))
+                    self.assertEqual(d_ag_sub["active_subagent"], "ag_sub_qa1")
+                    self.assertIn("全部 28 条用例通过", d_ag_sub["transcript"]["messages"][1]["text"])
+
+                    # Path traversal subagent MUST be rejected
+                    with self.assertRaises(urllib.error.HTTPError) as err:
+                        urllib.request.urlopen(url + "/api/session?sid=cc_main_01&host=claude-code&subagent=../evil")
+                    self.assertEqual(err.exception.code, 404)
+                finally:
+                    server.shutdown()
+                    server.server_close()
+                    thread.join(timeout=2)
+            finally:
+                for k, v in old_env.items():
+                    if v is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = v

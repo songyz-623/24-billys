@@ -76,11 +76,11 @@ billy finish "<角色名>" \
   --next-action "<下一棒建议动作>" \
   --remember "<值得保留的私有经验/偏好>" \
   --remember-shared "<全项目共享的架构/业务共识>" \
-  --sid "<宿主真实对话ID，没有则留空>"
+  --sid "<当前会话或 Subagent 真实对话ID；留空时自动从宿主环境变量捕获>"
 ```
 
 **记忆纪律（极重要）**：
-* **只存总结，不存对话全文**：每条记忆 1~3 句，提炼下次还会复用的偏好、踩坑或决策，并用 `--sid` 记录宿主真实对话 ID 供溯源（**绝不编造会话 ID**）。
+* **只存总结，不存对话全文**：每条记忆 1~3 句，提炼下次还会复用的偏好、踩坑或决策，并用 `--sid` 记录宿主真实对话 ID 供溯源（Subagent 独立执行时优先记录 Subagent 自身会话 ID，留空时 CLI 会自动读取 `ANTIGRAVITY_CONVERSATION_ID` / `CODEX_THREAD_ID` 等真实环境变量，**绝不编造会话 ID**）。
 * **覆盖旧结论**：若新决策推翻了旧记忆，用 `billy memory supersede <旧ID> <新ID>` 标记旧结论过期，保留演化链而不污染后续召回。
 * **“这段别记”**：用户明确要求不记录时，跳过所有记忆/角色/技能持久化；若存在真实 `sid` 与 `turn`，调用 `billy session skip <sid> <turn>` 回滚本轮修改。
 * **记忆瘦身**：当 `finish` 返回 `needs_consolidation: true` 时，提示用户或执行 `billy memory consolidate <角色名>` 合并冗余记忆。

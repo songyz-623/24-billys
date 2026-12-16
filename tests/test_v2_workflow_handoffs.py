@@ -186,6 +186,26 @@ class V2WorkflowTests(BillyCase):
         h2_after_billy = json.loads(self.run_cli(["--json", "handoff", "show", str(h2)]).stdout)["handoff"]
         self.assertEqual(h2_after_billy["status"], "done")
 
+    def test_finish_auto_detects_subagent_sid_from_host_env(self):
+        self.assertEqual(self.run_cli(["init"]).returncode, 0)
+        self.assertEqual(self.run_cli(["persona", "create", "设计师", "--do", "视觉交互"]).returncode, 0)
+        env = dict(self.env, ANTIGRAVITY_CONVERSATION_ID="sub_conv_auto_99")
+        res = subprocess.run(
+            [
+                sys.executable, str(ROOT / "billy"), "--json", "finish", "设计师",
+                "--task", "设计详情弹窗",
+                "--outcome", "完成弹窗交互",
+                "--remember", "弹窗支持 Esc 关闭",
+            ],
+            text=True, capture_output=True, cwd=self.cwd, env=env,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        data = json.loads(res.stdout)
+        self.assertTrue(data["recorded_session"])
+        sess = json.loads(self.run_cli(["--json", "session", "show", "sub_conv_auto_99"]).stdout)
+        self.assertEqual(sess["sid"], "sub_conv_auto_99")
+        self.assertEqual(sess["host"], "antigravity")
+
 
 if __name__ == "__main__":
     unittest.main()
