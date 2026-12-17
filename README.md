@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB.svg)](https://www.python.org/)
 [![Dependencies: Zero](https://img.shields.io/badge/Dependencies-Zero%20(Stdlib%20%2B%20SQLite)-2ea44f.svg)](#why-24-billys)
-[![Tests: 63 Passing](https://img.shields.io/badge/Tests-63%20Passing-2ea44f.svg)](#compatibility--testing)
+[![Tests: 72 Passing](https://img.shields.io/badge/Tests-72%20Passing-2ea44f.svg)](#compatibility--testing)
 [![Agents](https://img.shields.io/badge/Agents-Antigravity%20%7C%20Claude%20%7C%20Codex%20%7C%20Cursor%20%7C%20Trae%20%7C%20OpenCode%20%7C%20Kimi%20%7C%20Hermes-6f42c1.svg)](docs/compatibility.md)
 
 **English** | [简体中文](./docs/i18n/README.zh-CN.md) | [繁體中文](./docs/i18n/README.zh-TW.md) | [日本語](./docs/i18n/README.ja.md) | [한국어](./docs/i18n/README.ko.md) | [Español](./docs/i18n/README.es.md) | [Türkçe](./docs/i18n/README.tr.md) | [Русский](./docs/i18n/README.ru.md) | [Tiếng Việt](./docs/i18n/README.vi.md)
@@ -27,7 +27,10 @@ Inspired by *The Minds of Billy Milligan*, **24 Billys** gives every project a d
 
 ## Live Spotlight Visualizer (`billy ui`)
 
-Watch your project's pixel-art specialist team step into **The Spot** — an **expanding central spotlight** that scales smoothly from 1 hero to multi-row parallel teams so every active persona stays illuminated — fire structured handoffs with flying 8-bit envelopes, and inspect **exclusive persona memories** via FTS5. Powered purely by Python's built-in `http.server` (**zero npm, zero React, zero CDN, single-port `9871/<project>` Hub, 9-language UI, 46,000+ modular pixel character combinations**).
+Watch your project's pixel-art specialist team step into **The Spot** — an **expanding central spotlight** that scales smoothly from 1 hero to multi-row parallel teams so every active persona stays illuminated — follow live handoffs with flying 8-bit envelopes, and inspect **exclusive persona memories** via FTS5. Powered purely by Python's built-in `http.server` (**zero npm, zero React, zero CDN, single-port `9871/<project>` Hub, 9-language UI, 46,000+ modular pixel character combinations**).
+
+* **Clean, Interactive Stage**: Only active (`pending` / `accepted`) handoff beams animate on stage — finished handoffs clear automatically (with a one-click **History Lines** toggle). Hover any beam for a live summary tooltip, click a beam to jump straight to its Handoff card, or click **Done / Close All Open** and **active ↔ dormant** toggles right from the dashboard.
+* **Agent App Badges & Subagent Transcript Viewer**: Every persona, memory, handoff, and activity event shows its originating **Agent App badge** (`Antigravity`, `Claude Code`, `Codex`, `Cursor`, `Gemini CLI`, etc.) and clickable **Session ID**. Click any session to open a rich modal showing **Billy Records** (turns, actions, RBAC-isolated memories, handoffs) plus **local Agent & spawned Subagent transcripts** — automatically discovering child Subagents across **Antigravity**, **Claude Code**, and **Codex** with task prompts, collapsible thinking, tool-call traces, and coordinator reports!
 
 <p align="center">
   <img src="./assets/spotlight-demo.gif" alt="24 Billys Live Spotlight Visualizer — Claude Code, Codex, and Antigravity collaborating via .billy/" width="100%" />
@@ -170,8 +173,8 @@ All commands work via **`billy <command>`**, **`python3 skills/24-billys/scripts
 | `billy status` | Show project summary, role counts, active memories, pending handoffs, skill drafts, and FTS mode |
 | `billy config [--split-mode ask\|auto] [--style ...] [--lang ...] [--budget 2500] [--max-roles 0] [--spotlight-timeout 30]` | Inspect or update `.billy/config.json` (`--max-roles 0` = unlimited, `--spotlight-timeout 30` = auto-dim stale spotlights after N mins) |
 | `billy route --task "<task>"` | Zero-LLM-cost local routing: scores existing roles, checks pending handoffs, and suggests summoning or splitting |
-| `billy brief <role> --task "<task>" [--handoff <id>] [--budget 2500]` | Assemble a clean, token-budgeted 6-part Subagent Briefing Packet with strict private-memory isolation |
-| `billy finish <role> --task "<task>" --outcome "<summary>" [--to <next_role>] [--deliverable "..."] [--decision "..."] [--risk "..."] [--next-action "..."] [--remember "..."] [--remember-shared "..."] [--learn "..."] [--complete-handoff <id>] [--sid "<conv_id>"] [--turn "<turn_id>"]` | Atomic exit: closes incoming handoff, emits next handoff, persists distilled private/shared memories, learns new methods, and records host session provenance |
+| `billy brief <role> --task "<task>" [--handoff <id>] [--budget 2500]` | Assemble a clean, token-budgeted 6-part Subagent Briefing Packet with strict private-memory isolation (auto-accepts incoming pending handoff) |
+| `billy finish <role> --task "<task>" --outcome "<summary>" [--to <next_role>] [--deliverable "..."] [--decision "..."] [--risk "..."] [--next-action "..."] [--remember "..."] [--remember-shared "..."] [--learn "..."] [--complete-handoff <id>] [--sid "<conv_id>"] [--turn "<turn_id>"]` | Atomic exit: auto-closes accepted/briefed handoffs, emits next handoff, persists distilled private/shared memories, learns new methods, and auto-captures real host/Subagent session IDs |
 | `billy abort <role> [--reason "..."]` | Cleanly cancel/dismiss an interrupted or aborted parallel spotlight task without polluting memories or handoffs |
 | `billy ui [--port 9871] [--demo] [--no-open] [--stop]` | Launch the single-port multi-project Spotlight Live UI (`http://127.0.0.1:9871/<project>`, `--stop` to shut down background hub, `--demo` for isolated walkthrough) |
 | `billy dashboard [--out-md <path>] [--out-html <path>]` | Export team overview to terminal, Markdown, or offline interactive Spotlight HTML snapshot |
@@ -257,7 +260,7 @@ Set `BILLY_READER=<role_id>` to enforce hard CLI-level RBAC isolation during rea
 
 See the complete host compatibility matrix in [docs/compatibility.md](docs/compatibility.md).
 
-Run the full zero-dependency automated test suite (63 tests):
+Run the full zero-dependency automated test suite (72 tests):
 ```sh
 python3 -m unittest discover -s tests -v
 ```

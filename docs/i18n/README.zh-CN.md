@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../../LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB.svg)](https://www.python.org/)
 [![Dependencies: Zero](https://img.shields.io/badge/零依赖-Python标准库%20%2B%20SQLite-2ea44f.svg)](#为什么选择-24-billys)
-[![Tests: 63 Passing](https://img.shields.io/badge/测试-63%20项全通过-2ea44f.svg)](#兼容性与测试)
+[![Tests: 72 Passing](https://img.shields.io/badge/测试-72%20项全通过-2ea44f.svg)](#兼容性与测试)
 [![Agents](https://img.shields.io/badge/全主流宿主-Antigravity%20%7C%20Claude%20%7C%20Codex%20%7C%20Cursor%20%7C%20Trae%20%7C%20OpenCode%20%7C%20Kimi%20%7C%20Hermes-6f42c1.svg)](../compatibility.md)
 
 [English](../../README.md) | **简体中文** | [繁體中文](./README.zh-TW.md) | [日本語](./README.ja.md) | [한국어](./README.ko.md) | [Español](./README.es.md) | [Türkçe](./README.tr.md) | [Русский](./README.ru.md) | [Tiếng Việt](./README.vi.md)
@@ -28,6 +28,9 @@
 ## 「聚光灯」像素剧场可视化看板（`billy ui`）
 
 直观看到当前哪些像素小人站在 **“聚光灯（The Spot）”** 下执勤（单人经典聚光灯，多人并行时中央光柱与光圈自适应扩大，4+ 人自动双排同站灯下）、8-bit 像素信封如何传递结构化交接单，以及 SQLite 里的**人格独家记忆**如何被严格隔离——**纯 Python 标准库驱动（零 npm、零 React、零外部 CDN、单端口 `9871/<项目名>` 多项目复用、内置 9 国语言切换与 46,000+ 像素形象拼装组合）**。
+
+* **清爽舞台与全交互控制**：舞台默认只展示进行中（`pending` / `accepted`）的交接光束，干完活自动消失（右上角可随时切换「**历史连线**」）；无遮挡悬浮提示 + 点击连线直达交接单；支持在网页内直接点击「**完成 / 取消 / 全部完成**」、一键切换角色「**活跃 ↔ 休眠**」、点击 KPI / 标签 / 协作日志快速联动检索。
+* **Agent 应用溯源 & Subagents 完整对话弹窗**：角色卡、记忆、交接单与日志全面展示来源 **Agent 应用彩色徽章**（`Antigravity` / `Claude Code` / `Codex` / `Cursor` / `Gemini CLI` 等）与可点击会话 ID；点开任意会话即可弹出详情窗口，同时查看 **Billy 记录**（轮次、动作、RBAC 隔离记忆、交接单）与 **本机原始对话**——自动发现主会话派生的所有 **Subagents**（支持 Antigravity / Claude Code / Codex），一键切换查看每个角色收到的任务简报、折叠思考过程、读写/命令工具调用明细与向主代理的完整汇报！
 
 <p align="center">
   <img src="../../assets/spotlight-demo.gif" alt="24 Billys 聚光灯实时可视化看板演示" width="100%" />
@@ -156,8 +159,8 @@ flowchart TD
 | `billy status` | 查看角色数、有效记忆、待办交接、草稿技能与检索模式 |
 | `billy config [--split-mode ask\|auto] [--style ...] [--lang ...] [--budget 2500] [--max-roles 0] [--spotlight-timeout 30]` | 查看或修改项目配置（`--max-roles 0` 不限人数，`--spotlight-timeout 30` 超时自动撤灯分钟数） |
 | `billy route --task "<任务>"` | 零成本本地路由：评估角色匹配度与分裂建议 |
-| `billy brief <角色> --task "<任务>" [--handoff <ID>] [--budget 2500]` | 按预算拼装 6 段式干净 Subagent 聚光灯简报 |
-| `billy finish <角色> --task "..." --outcome "..." [--to <下一角色>] [--deliverable ...] [--decision ...] [--risk ...] [--next-action ...] [--remember ...] [--remember-shared ...] [--learn ...] [--complete-handoff <ID>] [--sid ...] [--turn ...]` | 退场一键收尾：关旧交接、发新交接、写总结记忆与真实对话 ID |
+| `billy brief <角色> --task "<任务>" [--handoff <ID>] [--budget 2500]` | 按预算拼装 6 段式干净 Subagent 聚光灯简报（自动接单标记为 `accepted`） |
+| `billy finish <角色> --task "..." --outcome "..." [--to <下一角色>] [--deliverable ...] [--decision ...] [--risk ...] [--next-action ...] [--remember ...] [--remember-shared ...] [--learn ...] [--complete-handoff <ID>] [--sid ...] [--turn ...]` | 退场一键收尾：自动闭环已接交接单、发新交接、写总结记忆，并自动捕获宿主/Subagent 真实对话 ID |
 | `billy abort <角色> [--reason "..."]` | 撤灯/取消异常断流或中途取消的并行在岗任务（不污染记忆与交接单） |
 | `billy ui [--port 9871] [--demo] [--no-open] [--stop]` | 启动单端口多项目「聚光灯（The Spot）」实时看板（默认 `http://127.0.0.1:9871/<项目名>` 后台常驻，`--stop` 关停，`--demo` 启动隔离演练沙箱） |
 | `billy dashboard [--out-md <路径>] [--out-html <路径>]` | 生成终端 / Markdown / 可离线交互的聚光灯 HTML 快照 |
@@ -216,7 +219,7 @@ flowchart TD
 
 ## 兼容性与测试
 
-全宿主兼容矩阵见 [docs/compatibility.md](../compatibility.md)。运行全套 63 项零依赖测试：
+全宿主兼容矩阵见 [docs/compatibility.md](../compatibility.md)。运行全套 72 项零依赖测试：
 ```sh
 python3 -m unittest discover -s tests -v
 ```
