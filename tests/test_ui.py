@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
+import tempfile
 import threading
 import urllib.error
 import urllib.parse
@@ -17,6 +19,7 @@ if str(SCRIPTS) not in sys.path:
 
 import i18n  # noqa: E402
 import scope  # noqa: E402
+import session_viewer  # noqa: E402
 import store  # noqa: E402
 import ui_server  # noqa: E402
 import ui_state  # noqa: E402
@@ -684,6 +687,182 @@ class SpotlightUITests(BillyCase):
                     server.shutdown()
                     server.server_close()
                     thread.join(timeout=2)
+            finally:
+                for k, v in old_env.items():
+                    if v is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = v
+
+    def test_codex_subagent_uses_billy_role_names_and_cleans_transcript(self) -> None:
+        self.enable()
+        pm = self.call("role.ensure", occupation="产品经理", scope_do="PM")["id"]
+        arch = self.call("role.ensure", occupation="架构师", scope_do="Arch")["id"]
+
+        # Register main session + 3 subagents in Billy DB (two for 架构师, one for 产品经理)
+        self.call(
+            "memory.put",
+            owner="role_billy",
+            conclusion="Main codex session anchor",
+            visibility="public",
+            source_sid="cx_parent_99",
+            source_host="codex",
+        )
+        self.call(
+            "workflow.finish",
+            role=pm,
+            task="需求澄清与范围确认",
+            outcome="完成范围清单",
+            to_role="role_billy",
+            sid="cx_sub_pm1",
+            turn="t_pm1",
+            host="codex",
+        )
+        self.call(
+            "workflow.finish",
+            role=arch,
+            task="阶段 1B 架构设计",
+            outcome="完成架构草案",
+            to_role="role_billy",
+            sid="cx_sub_arch1",
+            turn="t_arch1",
+            host="codex",
+        )
+        self.call(
+            "workflow.finish",
+            role=arch,
+            task="交付闸门改造",
+            outcome="完成闸门实现",
+            to_role="role_billy",
+            sid="cx_sub_arch2",
+            turn="t_arch2",
+            host="codex",
+        )
+
+        fernet_blob = "gAAAAABrI2UijOSQgOkWP6rXgXz7uRJvlwRK5078w-PKA8nS-dvMUiNS_wMgIHTqgrgQOo5nFTAechM-abc123=="
+        with tempfile.TemporaryDirectory(prefix="billy-codex-roles-") as td:
+            td_path = Path(td)
+            cx_day = td_path / "codex" / "sessions" / "2026" / "12" / "16"
+            cx_day.mkdir(parents=True, exist_ok=True)
+            (cx_day / "rollout-2026-12-16-cx_parent_99.jsonl").write_text(
+                json.dumps({"type": "session_meta", "payload": {"id": "cx_parent_99"}}) + "\n",
+                encoding="utf8",
+            )
+
+            def _write_sub(fname: str, cid: str, nick: str, apath: str, extra_lines: list[dict], mtime: float) -> None:
+                p = cx_day / fname
+                lines = [
+                    {
+                        "type": "session_meta",
+                        "payload": {
+                            "id": cid,
+                            "agent_nickname": nick,
+                            "agent_path": apath,
+                            "source": {
+                                "subagent": {
+                                    "thread_spawn": {
+                                        "parent_thread_id": "cx_parent_99",
+                                        "agent_nickname": nick,
+                                        "agent_path": apath,
+                                        "agent_role": None,
+                                    }
+                                }
+                            },
+                        },
+                    },
+                    {
+                        "type": "response_item",
+                        "payload": {
+                            "type": "message",
+                            "role": "user",
+                            "content": [{"type": "input_text", "text": "<environment_context>\n<cwd>/tmp</cwd>\n</environment_context>"}],
+                        },
+                    },
+                    *extra_lines,
+                ]
+                p.write_text("\n".join(json.dumps(x) for x in lines) + "\n", encoding="utf8")
+                os.utime(p, (mtime, mtime))
+
+            _write_sub(
+                "rollout-1-cx_sub_pm1.jsonl",
+                "cx_sub_pm1",
+                "Galileo",
+                "/root/product",
+                [{"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "产品范围已确认"}]}}],
+                1797480001.0,
+            )
+            _write_sub(
+                "rollout-2-cx_sub_arch1.jsonl",
+                "cx_sub_arch1",
+                "Hilbert",
+                "/root/architecture",
+                [{"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "架构方案已定"}]}}],
+                1797480002.0,
+            )
+            _write_sub(
+                "rollout-3-cx_sub_arch2.jsonl",
+                "cx_sub_arch2",
+                "Peirce",
+                "/root/gate_impl",
+                [
+                    {
+                        "type": "response_item",
+                        "payload": {
+                            "type": "function_call",
+                            "name": "send_message",
+                            "arguments": json.dumps({"target": "/root/architecture", "message": fernet_blob}),
+                        },
+                    },
+                    {
+                        "type": "response_item",
+                        "payload": {
+                            "type": "custom_tool_call",
+                            "name": "exec",
+                            "input": 'text((await tools.exec_command({cmd:"pytest -q test/test_gate.py"})).output)\n',
+                        },
+                    },
+                    {"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "闸门验收通过"}]}},
+                ],
+                1797480003.0,
+            )
+            # Unregistered subagent: MUST NOT show Codex random nickname ("Socrates"); fall back to agent_path leaf
+            _write_sub(
+                "rollout-4-cx_sub_unreg.jsonl",
+                "cx_sub_unreg",
+                "Socrates",
+                "/root/release_review",
+                [{"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "发布审查完成"}]}}],
+                1797480004.0,
+            )
+
+            env_keys = ("BILLY_CODEX_DIR", "BILLY_CODEX_RPC_DISABLE")
+            old_env = {k: os.environ.get(k) for k in env_keys}
+            os.environ["BILLY_CODEX_DIR"] = str(td_path / "codex")
+            os.environ["BILLY_CODEX_RPC_DISABLE"] = "1"
+            try:
+                ctx = scope.resolve(cwd=self.cwd)
+                with store.database(ctx.directory) as db:
+                    detail = session_viewer.session_detail(ctx, db, "cx_parent_99", host="codex")
+                    labels = [s["label"] for s in detail["subagents"]]
+                    self.assertEqual(labels, ["产品经理", "架构师 #1", "架构师 #2", "release_review"])
+                    for banned in ("Galileo", "Hilbert", "Peirce", "Socrates"):
+                        self.assertNotIn(banned, " ".join(labels))
+                    self.assertEqual(detail["subagents"][0]["preview"], "需求澄清与范围确认")
+
+                    sub_detail = session_viewer.session_detail(
+                        ctx, db, "cx_parent_99", host="codex", subagent="cx_sub_arch2"
+                    )
+                    msgs = sub_detail["transcript"]["messages"]
+                    # <environment_context> filtered out -> 3 clean items: send_message, exec, assistant
+                    self.assertEqual(len(msgs), 3)
+                    send_tc = msgs[0]["tools"][0]
+                    self.assertEqual(send_tc["name"], "send_message")
+                    self.assertEqual(send_tc["detail"], "→ 架构师 #1 (encrypted)")
+                    self.assertNotIn("body", send_tc)
+                    exec_tc = msgs[1]["tools"][0]
+                    self.assertEqual(exec_tc["name"], "exec")
+                    self.assertIn("pytest -q test/test_gate.py", exec_tc["detail"])
+                    self.assertEqual(msgs[2]["text"], "闸门验收通过")
             finally:
                 for k, v in old_env.items():
                     if v is None:
