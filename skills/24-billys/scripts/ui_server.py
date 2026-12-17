@@ -97,6 +97,7 @@ body{
   cursor:pointer;font-family:var(--px-font);font-size:11.5px;font-weight:700;letter-spacing:.04em;
   padding:5px 11px;background:var(--panel-hi);color:var(--text);
   border:2px solid var(--border-light);box-shadow:3px 3px 0 #000;outline:none;
+  text-decoration:none;display:inline-flex;align-items:center;gap:5px;
 }
 .px-btn:hover,.px-select:hover{border-color:var(--cyan);color:#fff;}
 .px-btn:active{transform:translate(2px,2px);box-shadow:1px 1px 0 #000;}
@@ -467,6 +468,7 @@ svg#arena{width:100%;height:100%;max-height:480px;display:block;user-select:none
   <div class="top-actions">
     <button id="replay-btn" class="px-btn gold" style="display:none">▶ PLAY</button>
     <select id="lang-sel" class="px-select" aria-label="Language"></select>
+    <a class="px-btn" href="https://github.com/songyz-623/24-billys" target="_blank" rel="noopener noreferrer" title="Star 24 Billys on GitHub">★ GitHub</a>
   </div>
 </header>
 

@@ -36,6 +36,13 @@ Watch your project's pixel-art specialist team step into **The Spot** — an **e
   <img src="./assets/spotlight-demo.gif" alt="24 Billys Live Spotlight Visualizer — Claude Code, Codex, and Antigravity collaborating via .billy/" width="100%" />
 </p>
 
+<table>
+  <tr>
+    <td width="50%"><img src="./assets/spotlight-ui.png" alt="Expanding parallel spotlight stage with clean handoff beams & Agent provenance" width="100%" /><br/><sub><b>Parallel Spotlight Stage & Agent Provenance</b> — clean active handoff beams, zero clutter, click-to-inspect</sub></td>
+    <td width="50%"><img src="./assets/spotlight-subagents.png" alt="Interactive Subagent Session Detail Modal with task prompt, thinking & tool calls" width="100%" /><br/><sub><b>Subagent Execution Trace Modal</b> — auto-discovers spawned Subagents with prompts, thinking, tool calls & reports</sub></td>
+  </tr>
+</table>
+
 ```sh
 # Try an isolated interactive multi-host demo right now (never touches your repo):
 ./billy ui --demo

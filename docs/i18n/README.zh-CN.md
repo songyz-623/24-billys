@@ -36,6 +36,13 @@
   <img src="../../assets/spotlight-demo.gif" alt="24 Billys 聚光灯实时可视化看板演示" width="100%" />
 </p>
 
+<table>
+  <tr>
+    <td width="50%"><img src="../../assets/spotlight-ui.png" alt="双人并行聚光灯舞台、干净信封交接与 Agent 应用溯源角色卡" width="100%" /><br/><sub><b>并行聚光灯舞台 & Agent 应用溯源</b>：仅展示进行中交接、无遮挡、全元素可点击</sub></td>
+    <td width="50%"><img src="../../assets/spotlight-subagents.png" alt="派生 Subagents 完整执行记录弹窗（任务简报、思考过程、工具调用与汇报正文）" width="100%" /><br/><sub><b>Subagents 完整执行记录弹窗</b>：自动发现派生子代理，查看任务简报、思考、工具调用与汇报</sub></td>
+  </tr>
+</table>
+
 ```sh
 # 零风险一键体验跨宿主交互演练沙箱（不污染当前项目）：
 ./billy ui --demo
