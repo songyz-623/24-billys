@@ -619,6 +619,10 @@ def serve(
         "close_fds": True,
     }
     if os.name == "nt":
+        # A Windows process locks its working directory until it exits. A shared
+        # hub must not hold the first project open while serving other projects.
+        popen_kwargs["cwd"] = str(Path(sys.executable).parent)
+        popen_kwargs["env"] = dict(os.environ, BILLY_HOME=str(scope.billy_home()))
         popen_kwargs["creationflags"] = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     else:
         popen_kwargs["start_new_session"] = True

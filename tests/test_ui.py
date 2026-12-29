@@ -328,6 +328,9 @@ class SpotlightUITests(BillyCase):
 
                 h2 = ui_server._probe_hub("127.0.0.1", free_port)
                 self.assertEqual(h1["pid"], h2["pid"])
+                # The shared daemon must not lock the project it was started from.
+                moved = p1.rename(p1.with_name("moved"))
+                moved.rename(p1)
             finally:
                 r_stop = subprocess.run(
                     [sys.executable, str(ROOT / "billy"), "ui", "--port", str(free_port), "--stop"],
