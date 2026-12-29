@@ -66,6 +66,24 @@ python3 install.py --project /path/to/your-project --uninstall
 
 [SKILL.md](skills/24-billys/SKILL.md) · [Codex](.codex-plugin/plugin.json) · [Claude Code](.claude-plugin/plugin.json) · [CLI](install.py)
 
+### Codex plugin
+
+First install from GitHub. If `billy-local` points to a local folder, [switch its source](docs/DATA.md#codex) first.
+
+```sh
+codex plugin marketplace add songyz-623/24-billys --ref main
+codex plugin add 24-billys@billy-local
+```
+
+For later updates, stop older processes and back up the full project data first.
+
+```sh
+codex plugin marketplace upgrade billy-local
+codex plugin list -m billy-local --json
+```
+
+Open a new session and run `billy doctor`. To roll back, restore the matching plugin and pre-upgrade data together.
+
 ### A handoff you can inspect
 
 Run `billy resume` in the same project after changing tools. Look for the previous delivery, owner and changed files. For a follow-up, the agent can link a new task to the previous delivery and keep the original outcome intact. If the previous work was paused, the agent can continue the same task. [Run the example in an isolated project](docs/WALKTHROUGH.md).

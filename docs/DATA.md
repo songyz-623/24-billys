@@ -46,6 +46,27 @@ python3 "$CLI" --project "$PROJECT" resume --json
 
 若出现 `unsupported_database_version`，检查 `billy --version` 与 `billy doctor` 列出的入口。更新项目运行时、全局 Skill、命令行启动器和插件，关闭旧进程后再试。不应手动调低库版本号。
 
+## Codex
+
+Codex CLI 0.174.0 实测。先停旧看板和写入进程，保存完整项目数据、旧插件来源和版本。全局模式另存全局目录。用 `codex plugin marketplace list` 确认 `billy-local` 属于本项目。首次安装跳过删除步骤。已经跟踪 GitHub 的 `main` 分支时直接执行更新。
+
+从本地目录或固定标签切换来源时，先确认旧来源可恢复。以下第一条命令移除同名市场的注册，Git 来源的本地检出也会被删除。不要在该检出中存放自己的项目或未提交的修改。
+
+```sh
+codex plugin marketplace remove billy-local
+codex plugin marketplace add songyz-623/24-billys --ref main
+codex plugin add 24-billys@billy-local
+```
+
+以后更新时运行以下命令。检查 `errors` 为空，已安装项的 `version` 符合预期且 `enabled` 为真。
+
+```sh
+codex plugin marketplace upgrade billy-local --json
+codex plugin list -m billy-local --json
+```
+
+新开会话，用新版插件的入口执行上面的 `preflight`、`status` 和 `resume`。有项目运行时的还需按上文更新该入口。只装插件时不需要额外安装项目规则。若要回退，先按下节用新版恢复旧库并核对版本，然后恢复配套文件。将上面切换来源的 `--ref main` 换成原版标签（例如 `--ref v2.4.2`），或重新添加原本的本地目录。确认旧插件和旧库匹配再恢复工作。回退会丢失快照之后的更改，先另存当前版本。
+
 ## 恢复、移机和副本
 
 - **恢复数据库**。将快照放回当前作用域的 `backups/` 目录，保留原来的 `billy-*.db` 文件名。传入文件名或该目录内的绝对路径。恢复前会校验快照，并在存在当前数据库时保存 `previous_backup`。恢复会替换当前库中的全部记录。若回退角色或技能修改，也需要一并恢复对应的外部文件。

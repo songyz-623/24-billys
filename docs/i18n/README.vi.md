@@ -66,6 +66,24 @@ python3 install.py --project /path/to/your-project --uninstall
 
 [SKILL.md](../../skills/24-billys/SKILL.md) · [Codex](../../.codex-plugin/plugin.json) · [Claude Code](../../.claude-plugin/plugin.json) · [CLI](../../install.py)
 
+### Tiện ích Codex
+
+Cài đặt lần đầu từ GitHub. Nếu `billy-local` trỏ tới thư mục cục bộ, hãy [đổi nguồn](../DATA.md#codex) trước.
+
+```sh
+codex plugin marketplace add songyz-623/24-billys --ref main
+codex plugin add 24-billys@billy-local
+```
+
+Trước mỗi lần cập nhật, hãy dừng các tiến trình cũ và sao lưu toàn bộ dữ liệu dự án.
+
+```sh
+codex plugin marketplace upgrade billy-local
+codex plugin list -m billy-local --json
+```
+
+Chạy `billy doctor` trong phiên mới. Để quay lại, hãy khôi phục cả tiện ích cũ và dữ liệu trước khi cập nhật.
+
 ## Thông tin được giữ lại
 
 Dùng bản tóm tắt cho thay đổi nhỏ và phiên riêng khi công cụ hỗ trợ. Hồ sơ dự án được dùng chung. Khả năng mở hội thoại gốc tùy thuộc vào ứng dụng. Hãy kiểm tra ảnh chụp và thẻ vai trò trước khi chia sẻ.

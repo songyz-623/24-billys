@@ -66,6 +66,24 @@ python3 install.py --project /path/to/your-project --uninstall
 
 [SKILL.md](../../skills/24-billys/SKILL.md) · [Codex](../../.codex-plugin/plugin.json) · [Claude Code](../../.claude-plugin/plugin.json) · [CLI](../../install.py)
 
+### Плагин Codex
+
+Первая установка из GitHub. Если `billy-local` указывает на локальную папку, сначала [смените источник](../DATA.md#codex).
+
+```sh
+codex plugin marketplace add songyz-623/24-billys --ref main
+codex plugin add 24-billys@billy-local
+```
+
+Перед обновлением остановите старые процессы и создайте полную резервную копию данных проекта.
+
+```sh
+codex plugin marketplace upgrade billy-local
+codex plugin list -m billy-local --json
+```
+
+В новом сеансе запустите `billy doctor`. Для отката восстановите прежнюю версию плагина вместе с данными до обновления.
+
 ## Что сохраняется
 
 Для мелких правок достаточно краткой сводки. Отдельные сеансы доступны при поддержке инструмента. Записи проекта общие, доступ к исходным диалогам зависит от приложения. Проверьте снимки и карточки ролей перед публикацией.

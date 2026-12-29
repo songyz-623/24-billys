@@ -68,6 +68,24 @@ python3 install.py --project /path/to/your-project --uninstall
 
 [SKILL.md](../../skills/24-billys/SKILL.md) · [Codex](../../.codex-plugin/plugin.json) · [Claude Code](../../.claude-plugin/plugin.json) · [CLI](../../install.py)
 
+### Codex 插件
+
+首次从 GitHub 安装。如果 `billy-local` 指向本地目录，先[切换来源](../DATA.md#codex)。
+
+```sh
+codex plugin marketplace add songyz-623/24-billys --ref main
+codex plugin add 24-billys@billy-local
+```
+
+后续更新前，先停旧进程并完整备份项目数据。
+
+```sh
+codex plugin marketplace upgrade billy-local
+codex plugin list -m billy-local --json
+```
+
+新开会话运行 `billy doctor`。回退时同时恢复旧插件和升级前的数据。
+
 ### 自己验一次交接
 
 打开同一个项目，运行 `billy resume` 看能否找到昨天的负责人、改动文件和当时的决定。原任务还在暂停时，沿用同一任务 ID。已经交付的工作则另建修改任务，保留原结果。[在临时项目里复现一次](../WALKTHROUGH.md)。

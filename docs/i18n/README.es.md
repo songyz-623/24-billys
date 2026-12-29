@@ -66,6 +66,24 @@ python3 install.py --project /path/to/your-project --uninstall
 
 [SKILL.md](../../skills/24-billys/SKILL.md) · [Codex](../../.codex-plugin/plugin.json) · [Claude Code](../../.claude-plugin/plugin.json) · [CLI](../../install.py)
 
+### Complemento de Codex
+
+Primera instalación desde GitHub. Si `billy-local` apunta a una carpeta local, [cambia el origen](../DATA.md#codex) primero.
+
+```sh
+codex plugin marketplace add songyz-623/24-billys --ref main
+codex plugin add 24-billys@billy-local
+```
+
+Antes de actualizar, detén los procesos anteriores y haz una copia completa de los datos del proyecto.
+
+```sh
+codex plugin marketplace upgrade billy-local
+codex plugin list -m billy-local --json
+```
+
+Ejecuta `billy doctor` en una sesión nueva. Para volver atrás, restaura el complemento anterior junto con los datos previos a la actualización.
+
 ## Qué se conserva
 
 Usa informes breves para cambios pequeños y sesiones independientes cuando el asistente lo permita. Los registros del proyecto se comparten entre herramientas. El acceso a las conversaciones originales depende del asistente. Revisa las capturas y fichas de roles antes de compartirlas.

@@ -68,6 +68,24 @@ python3 install.py --project /path/to/your-project --uninstall
 
 [SKILL.md](../../skills/24-billys/SKILL.md) · [Codex](../../.codex-plugin/plugin.json) · [Claude Code](../../.claude-plugin/plugin.json) · [CLI](../../install.py)
 
+### Codex 外掛程式
+
+首次從 GitHub 安裝。若 `billy-local` 指向本機目錄，請先[切換來源](../DATA.md#codex)。
+
+```sh
+codex plugin marketplace add songyz-623/24-billys --ref main
+codex plugin add 24-billys@billy-local
+```
+
+後續更新前，先停止舊程序並完整備份專案資料。
+
+```sh
+codex plugin marketplace upgrade billy-local
+codex plugin list -m billy-local --json
+```
+
+另開工作階段執行 `billy doctor`。回復時一併還原舊版外掛程式與升級前的資料。
+
 ## 哪些內容能帶走
 
 小改用精簡簡報。工具支援時可另開獨立工作階段。跨工具保留專案紀錄，原生對話和原文取決於工具。角色權限控制簡報內容，分享快照和角色卡前請先檢查。

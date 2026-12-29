@@ -66,6 +66,24 @@ python3 install.py --project /path/to/your-project --uninstall
 
 [SKILL.md](../../skills/24-billys/SKILL.md) · [Codex](../../.codex-plugin/plugin.json) · [Claude Code](../../.claude-plugin/plugin.json) · [CLI](../../install.py)
 
+### Codex eklentisi
+
+GitHub üzerinden ilk kurulum. `billy-local` yerel bir klasörü gösteriyorsa önce [kaynağı değiştirin](../DATA.md#codex).
+
+```sh
+codex plugin marketplace add songyz-623/24-billys --ref main
+codex plugin add 24-billys@billy-local
+```
+
+Güncellemeden önce eski işlemleri durdurun ve tüm proje verilerini yedekleyin.
+
+```sh
+codex plugin marketplace upgrade billy-local
+codex plugin list -m billy-local --json
+```
+
+Yeni bir oturumda `billy doctor` çalıştırın. Geri dönmek için eski eklentiyi ve güncelleme öncesindeki verileri birlikte geri yükleyin.
+
 ## Neler taşınır?
 
 Küçük değişikliklerde kısa özetler, destekleyen araçlarda bağımsız oturumlar kullanılır. Proje kayıtları araçlar arasında paylaşılır. Özgün konuşmalara erişim kullanılan araca bağlıdır. Paylaşmadan önce görüntüleri ve rol kartlarını kontrol edin.
