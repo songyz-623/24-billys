@@ -1,0 +1,45 @@
+{
+  "labels": "synthetic-v1",
+  "routing": {
+    "zh": {
+      "samples": 10,
+      "correct": 10,
+      "misses": []
+    },
+    "en": {
+      "samples": 10,
+      "correct": 10,
+      "misses": []
+    },
+    "short": {
+      "samples": 6,
+      "correct": 6,
+      "misses": []
+    },
+    "cross_domain": {
+      "samples": 4,
+      "correct": 4,
+      "misses": []
+    }
+  },
+  "simple": {
+    "samples": 10,
+    "errors": []
+  },
+  "recall": {
+    "auto": {
+      "samples": 10,
+      "hits": 10,
+      "misses": [],
+      "irrelevant": 0,
+      "expired_or_private": 0
+    },
+    "substring": {
+      "samples": 10,
+      "hits": 10,
+      "misses": [],
+      "irrelevant": 0,
+      "expired_or_private": 0
+    }
+  }
+}
