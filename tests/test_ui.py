@@ -305,6 +305,20 @@ class SpotlightUITests(BillyCase):
             finally:
                 server.server_close()
 
+    def test_dashboard_binding_does_not_require_reverse_dns(self):
+        from unittest.mock import patch
+
+        self.enable()
+        ctx = scope.resolve(cwd=self.cwd)
+        with patch("socket.getfqdn", side_effect=AssertionError("unexpected reverse lookup")):
+            for build in (ui_server.build_hub_server, ui_server.build_server):
+                with self.subTest(build=build.__name__):
+                    server, url, *_ = build(ctx, port=0, strict_port=True)
+                    with server:
+                        self.assertEqual(server.server_name, "127.0.0.1")
+                        self.assertGreater(server.server_port, 0)
+                        self.assertIn(f":{server.server_port}", url)
+
     def test_cli_ui_daemon_start_reuse_and_stop(self):
         import socket
         import subprocess

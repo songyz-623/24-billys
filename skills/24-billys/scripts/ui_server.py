@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import socket
+import socketserver
 import subprocess
 import sys
 import threading
@@ -264,6 +265,14 @@ def _assign_slug(project_path: str, slug_to_path: dict[str, str], path_to_slug: 
     return slug
 
 
+class _SpotlightServer(ThreadingHTTPServer):
+    def server_bind(self):
+        # HTTPServer normally calls getfqdn here. A local dashboard already
+        # has its display address and must start even when DNS is unavailable.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 def build_hub_server(
     initial_ctx: scope.Scope | None = None,
     *,
@@ -418,7 +427,7 @@ def build_hub_server(
                 return
             self._send(b'{"error":"not_found"}', "application/json; charset=utf-8", HTTPStatus.NOT_FOUND)
 
-    server = ThreadingHTTPServer((bind_host, chosen_port), HubHandler)
+    server = _SpotlightServer((bind_host, chosen_port), HubHandler)
     actual_port = server.server_address[1]
     base_url = f"http://{bind_host}:{actual_port}"
     base_url_holder[0] = base_url
@@ -470,7 +479,7 @@ def build_server(
         do_POST = do_GET
 
     chosen_port = _pick_port(bind_host, port, strict=strict_port)
-    server = ThreadingHTTPServer((bind_host, chosen_port), Handler)
+    server = _SpotlightServer((bind_host, chosen_port), Handler)
     actual_port = server.server_address[1]
     url = f"http://{bind_host}:{actual_port}"
     return server, url

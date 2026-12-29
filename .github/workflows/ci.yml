@@ -6,45 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  diagnose:
-    runs-on: macos-latest
-    timeout-minutes: 8
-    env:
-      PYTHONUTF8: '1'
-      PYTHONDONTWRITEBYTECODE: '1'
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.14'
-      - name: Isolated Spotlight launch diagnostics
-        working-directory: tests
-        run: |
-          mkdir -p "$RUNNER_TEMP/trace"
-          cat > "$RUNNER_TEMP/trace/sitecustomize.py" <<'PY'
-          import os, sys, faulthandler
-          if '--foreground' in sys.argv:
-              log = open(os.environ['RUNNER_TEMP'] + '/trace/start.log','a',buffering=1)
-              print('Interpreter started', sys.version, file=log)
-              faulthandler.dump_traceback_later(4, repeat=True, file=log)
-          PY
-          export PYTHONPATH="$RUNNER_TEMP/trace"
-          for mode in baseline session stream; do
-            echo "Launching $mode"
-            if [[ "$mode" = session ]]; then
-              sed -i '' 's/popen_kwargs\["start_new_session"\] = True/popen_kwargs["start_new_session"] = False/' ../skills/24-billys/scripts/ui_server.py
-            elif [[ "$mode" = stream ]]; then
-              sed -i '' 's/"stdout": subprocess.DEVNULL/"stdout": open(os.environ["RUNNER_TEMP"]+"\/trace\/out.log", "w")/;s/"stderr": subprocess.DEVNULL/"stderr": open(os.environ["RUNNER_TEMP"]+"\/trace\/err.log", "w")/' ../skills/24-billys/scripts/ui_server.py
-            fi
-            python -m unittest test_ui.SpotlightUITests.test_cli_ui_daemon_start_reuse_and_stop -v || true
-            for f in "$RUNNER_TEMP"/trace/*.log; do
-              if test -f "$f"; then tail -40 "$f"; fi
-            done
-          done
   verify:
-    needs: diagnose
     strategy:
       fail-fast: false
       matrix:
