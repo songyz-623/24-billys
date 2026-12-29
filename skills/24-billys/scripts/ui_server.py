@@ -222,10 +222,14 @@ def _clear_hub_meta(port: int | None = None) -> None:
         pass
 
 
+# The control plane is local. Never send project paths through the user's HTTP proxy.
+_HUB_HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def _probe_hub(bind_host: str, port: int, timeout: float = 0.5) -> dict | None:
     url = f"http://{bind_host}:{port}/api/health"
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as resp:
+        with _HUB_HTTP.open(url, timeout=timeout) as resp:
             if resp.status == 200:
                 data = json.loads(resp.read().decode("utf8"))
                 if isinstance(data, dict) and data.get("app") == "24-billys" and data.get("mode") == "hub":
@@ -238,7 +242,7 @@ def _probe_hub(bind_host: str, port: int, timeout: float = 0.5) -> dict | None:
 def _post_json(url: str, payload: dict, timeout: float = 1.5) -> dict:
     body = json.dumps(payload, ensure_ascii=False).encode("utf8")
     req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with _HUB_HTTP.open(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf8"))
 
 
@@ -629,8 +633,9 @@ def serve(
 
     proc = subprocess.Popen(cmd, **popen_kwargs)
 
-    # Wait briefly for the background Hub to bind and answer /api/health
-    deadline = time.monotonic() + 4.0
+    # Allow cold interpreter starts on slower hosts. Confirm readiness using
+    # the same endpoint used for reuse, not just the presence of a pid file.
+    deadline = time.monotonic() + 15.0
     ready_port = None
     while time.monotonic() < deadline:
         if proc.poll() is not None:
@@ -641,7 +646,7 @@ def serve(
             if meta and meta.get("port") and int(meta["port"]) not in check_ports:
                 check_ports.insert(0, int(meta["port"]))
         for cp in check_ports:
-            if _probe_hub(bind_host, cp, timeout=0.25):
+            if _probe_hub(bind_host, cp, timeout=1.0):
                 ready_port = cp
                 break
         if ready_port is not None:
@@ -649,7 +654,24 @@ def serve(
         time.sleep(0.08)
 
     if ready_port is None:
-        print(f"24 Billys error: failed to start Spotlight UI Hub on {bind_host}:{port}", file=sys.stderr)
+        code = proc.poll()
+        if code is None:
+            meta = _load_hub_meta() or {}
+            bound = meta.get("pid") == proc.pid
+            reason = "health check timed out" if bound else "timed out before binding"
+            # Do not leave a late-starting daemon behind after reporting failure.
+            proc.terminate()
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+            if bound:
+                _clear_hub_meta(port=meta.get("port"))
+        else:
+            reason = f"background process exited with code {code}"
+        print(f"24 Billys error: failed to start Spotlight UI Hub on {bind_host}:{port} ({reason}). "
+              "Use ui --foreground --no-open for details.", file=sys.stderr)
         return 1
 
     reg = _post_json(f"http://{bind_host}:{ready_port}/api/register", {"project": ctx.project})

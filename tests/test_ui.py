@@ -323,10 +323,13 @@ class SpotlightUITests(BillyCase):
                     [sys.executable, str(ROOT / "billy"), "init"],
                     cwd=str(p), env=self.env, check=True, capture_output=True,
                 )
+            # A system proxy must not intercept control calls to loopback.
+            self.env.update(http_proxy="http://127.0.0.1:1", HTTP_PROXY="http://127.0.0.1:1",
+                            no_proxy="", NO_PROXY="")
             try:
                 r1 = subprocess.run(
                     [sys.executable, str(ROOT / "billy"), "ui", "--port", str(free_port), "--no-open"],
-                    cwd=str(p1), env=self.env, text=True, capture_output=True, timeout=10,
+                    cwd=str(p1), env=self.env, text=True, capture_output=True, timeout=25,
                 )
                 self.assertEqual(r1.returncode, 0, r1.stderr)
                 self.assertIn(f"http://127.0.0.1:{free_port}/proj-one", r1.stdout)
@@ -337,7 +340,7 @@ class SpotlightUITests(BillyCase):
 
                 r2 = subprocess.run(
                     [sys.executable, str(ROOT / "billy"), "ui", "--port", str(free_port), "--no-open"],
-                    cwd=str(p2), env=self.env, text=True, capture_output=True, timeout=10,
+                    cwd=str(p2), env=self.env, text=True, capture_output=True, timeout=25,
                 )
                 self.assertEqual(r2.returncode, 0, r2.stderr)
                 self.assertIn(f"http://127.0.0.1:{free_port}/proj-two", r2.stdout)
@@ -350,7 +353,7 @@ class SpotlightUITests(BillyCase):
             finally:
                 r_stop = subprocess.run(
                     [sys.executable, str(ROOT / "billy"), "ui", "--port", str(free_port), "--stop"],
-                    cwd=str(p1), env=self.env, text=True, capture_output=True, timeout=10,
+                    cwd=str(p1), env=self.env, text=True, capture_output=True, timeout=25,
                 )
                 self.assertEqual(r_stop.returncode, 0, r_stop.stderr)
             self.assertIsNone(ui_server._probe_hub("127.0.0.1", free_port))
