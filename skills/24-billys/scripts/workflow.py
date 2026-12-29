@@ -1,8 +1,9 @@
-"""High-level Billy v2 workflow engine: route, token-budgeted Subagent brief, atomic finish, and dashboard."""
+"""High-level Billy v3 workflow engine: route, token-budgeted Subagent brief, atomic finish, and dashboard."""
+
 from __future__ import annotations
 
+import hashlib
 import json
-import re
 from pathlib import Path
 from uuid import uuid4
 
@@ -12,18 +13,25 @@ import role_skills
 import roles
 import scope
 import sessions
+import tasks
 
-# Suggestive occupation keywords for zero-LLM-cost split hints
-OCCUPATION_HINTS = (
-    ("设计师", ("设计", "ui", "ux", "视觉", "交互", "原型", "排版", "配色", "审美", "布局", "figma", "样式")),
-    ("产品经理", ("需求", "prd", "规格", "验收", "用户故事", "产品方案", "功能规划", "roadmap")),
-    ("架构师", ("架构", "系统设计", "技术选型", "模块拆分", "重构方案", "高并发", "扩展性")),
-    ("测试", ("测试", "qa", "用例", "回归", "边界", "压测", "验证", "发布检查", "e2e")),
-    ("安全审计员", ("安全", "漏洞", "渗透", "权限审计", "注入", "越权", "合规")),
-    ("前端", ("前端", "react", "vue", "nextjs", "tailwind", "css", "组件", "页面实现")),
-    ("后端", ("后端", "数据库", "sql", "服务端", "接口实现", "鉴权", "队列", "缓存")),
-    ("工程师", ("代码", "bug", "报错", "修复", "实现", "开发", "脚本", "cli")),
-)
+
+def route(ctx, db, task, **options):
+    import routing
+
+    return routing.route(ctx, db, task, **options)
+
+
+def skipped(ctx, db, sid, host, turn):
+    return bool(
+        sid
+        and turn
+        and db.execute(
+            """SELECT 1 FROM sessions s JOIN turns t ON s.ident=t.session
+        WHERE s.project=? AND s.host=? AND s.sid=? AND t.turn=? AND state='skipped'""",
+            (ctx.project, host, sid, turn),
+        ).fetchone()
+    )
 
 
 def _approx_tokens(text: str) -> int:
@@ -35,114 +43,6 @@ def _approx_tokens(text: str) -> int:
     return max(1, int(cjk / 1.5 + other / 3.8))
 
 
-def _truncate_to_tokens(lines: list[str], budget: int) -> list[str]:
-    selected = []
-    used = 0
-    for line in lines:
-        cost = _approx_tokens(line)
-        if used + cost > budget and selected:
-            break
-        selected.append(line)
-        used += cost
-    return selected
-
-
-def route(ctx: scope.Scope, db, task: str) -> dict:
-    """Zero-LLM-cost local pre-routing: score active roles, inspect pending handoffs, and surface split policy."""
-    task = memory.required(task)
-    task_low = task.casefold()
-    cfg = scope.load_config(ctx)
-    all_cards = roles.cards(ctx)
-    pending_all = handoffs.listing(ctx, db, status="pending", limit=20)["handoffs"]
-    pending_by_role: dict[str, list[dict]] = {}
-    for h in pending_all:
-        pending_by_role.setdefault(h["to_role"], []).append(h)
-
-    scored = []
-    for card in all_cards:
-        if card["status"] != "active":
-            continue
-        score = 0.0
-        matched_signals = []
-        if card["name"].casefold() in task_low and card["id"] != roles.MASTER:
-            score += 5.0
-            matched_signals.append("name:" + card["name"])
-        for trig in card["triggers"]:
-            if trig.casefold() in task_low:
-                score += 2.0 if card["id"] != roles.MASTER else 0.5
-                matched_signals.append("trigger:" + trig)
-        for ab in card["abilities"]:
-            words = [w for w in re.split(r"[\s,，、/]+", ab.casefold()) if len(w) >= 2]
-            if any(w in task_low for w in words):
-                score += 1.0
-                matched_signals.append("ability")
-                break
-        inbox = pending_by_role.get(card["id"], [])
-        if inbox:
-            score += 1.5
-            matched_signals.append(f"pending_handoffs:{len(inbox)}")
-        scored.append({
-            "id": card["id"],
-            "name": card["name"],
-            "score": round(score, 2),
-            "signals": matched_signals,
-            "scope_do": card["scope_do"],
-            "scope_dont": card["scope_dont"],
-            "skills": [s["name"] for s in card["skills"]],
-            "pending_handoffs": [h["id"] for h in inbox],
-        })
-
-    scored.sort(key=lambda x: (x["score"], x["id"] != roles.MASTER), reverse=True)
-    specialists = [s for s in scored if s["id"] != roles.MASTER and s["score"] >= 2.0]
-
-    suggested_split = None
-    existing_names = {c["name"] for c in all_cards}
-    for occupation, keywords in OCCUPATION_HINTS:
-        if occupation in existing_names:
-            continue
-        hits = [kw for kw in keywords if kw in task_low]
-        if hits:
-            suggested_split = {"occupation": occupation, "matched_keywords": hits}
-            break
-
-    if specialists:
-        recommendation = {
-            "decision": "summon",
-            "role_id": specialists[0]["id"],
-            "role_name": specialists[0]["name"],
-            "reason": f"命中已有角色「{specialists[0]['name']}」({', '.join(specialists[0]['signals'])})",
-        }
-    elif suggested_split and (
-        cfg.get("max_active_roles", 0) <= 0
-        or len([c for c in all_cards if c["status"] == "active"]) < cfg["max_active_roles"]
-    ):
-        recommendation = {
-            "decision": "propose_split" if cfg["split_mode"] == "ask" else "auto_split",
-            "occupation": suggested_split["occupation"],
-            "reason": f"任务命中新专业领域关键词 {suggested_split['matched_keywords']}，当前尚无「{suggested_split['occupation']}」角色。",
-            "requires_confirmation": cfg["split_mode"] == "ask",
-        }
-    else:
-        recommendation = {
-            "decision": "billy_direct",
-            "role_id": roles.MASTER,
-            "role_name": "比利",
-            "reason": "未触发特定专业分工或属轻量协调任务，可由比利直接处理。",
-        }
-
-    return {
-        "task": task,
-        "split_mode": cfg["split_mode"],
-        "recommendation": recommendation,
-        "candidates": scored,
-        "dormant_roles": [{"id": c["id"], "name": c["name"]} for c in all_cards if c["status"] == "dormant"],
-        "pending_handoffs": [
-            {"id": h["id"], "from": h["from_name"], "to": h["to_name"], "title": h["task_title"]}
-            for h in pending_all[:5]
-        ],
-    }
-
-
 def brief(
     ctx: scope.Scope,
     db,
@@ -150,145 +50,168 @@ def brief(
     task: str,
     handoff_id: int | None = None,
     budget_tokens: int | None = None,
+    task_id=None,
+    sid="",
+    turn="",
+    host=None,
+    parent_sid="",
+    mode="isolated",
+    **options,
 ) -> dict:
     """Assemble a clean, token-budgeted Subagent Briefing Packet with strict context isolation."""
     card = roles.show(ctx, role)
     role_id = card["id"]
     task = memory.required(task)
     cfg = scope.load_config(ctx)
-    budget = int(budget_tokens or cfg.get("brief_budget_tokens", 2500))
+    budget = int(budget_tokens if budget_tokens is not None else cfg.get("brief_budget_tokens", 2500))
     style = cfg.get("style", "balanced")
 
-    # 1. Core Role Identity & Boundaries
-    role_lines = [
-        f"# 聚光灯简报 · {card['name']} ({role_id})",
-        f"- 当前任务：{task}",
-        f"- 表达风格：{style}",
-    ]
-    if card["background"]:
-        role_lines.append(f"- 背景：{card['background']}")
-    if card["personality"]:
-        role_lines.append(f"- 性格与工作品味：{card['personality']}")
-    if card["scope_do"]:
-        role_lines.append(f"- 核心职责：{card['scope_do']}")
-    if card["scope_dont"]:
-        role_lines.append(f"- 严禁越界：{card['scope_dont']}")
-    if card["abilities"]:
-        role_lines.append("- 已掌握方法：" + "；".join(card["abilities"][:8]))
-
-    # 2. Bound Skills (strictly scoped to this role only)
-    skill_lines = []
-    if card["skills"]:
-        skill_lines.append("## 专属技能（仅在相关时读取入口）")
-        for s in card["skills"]:
-            desc = f" — {s['description']}" if s.get("description") else ""
-            skill_lines.append(f"- `{s['name']}`: `{s['entry']}`{desc}")
-
-    # 3. Incoming Handoff Packet
-    active_handoff = None
-    if handoff_id is not None:
-        active_handoff = handoffs.show(ctx, db, handoff_id)["handoff"]
+    host = scope.host_id(host or ctx.host)
+    source = "explicit" if sid else "environment"
+    sid = sid or scope.detect_sid(host)
+    if skipped(ctx, db, sid, host, turn):
+        return {"skipped": True, "brief_markdown": ""}
+    if mode not in ("light", "continue", "isolated", "direct"):
+        raise scope.Error("invalid_execution_mode")
+    if task_id:
+        item = tasks.choose(ctx, db, role_id, task, handoff_id, task_id)
+        if options and any(value for value in options.values()):
+            raise scope.Error("update_existing_task_separately")
+        handoff_id = item["handoff_id"]
+        active_handoff = tasks.inbound(ctx, db, role_id, task, handoff_id) if handoff_id else None
     else:
-        inbox = handoffs.pending_for(ctx, db, role_id, limit=1)
-        if inbox:
-            active_handoff = inbox[0]
+        scoped = any(options.get(k) for k in ("related_id", "parent_id", "context_id"))
+        active_handoff = (
+            None if scoped and handoff_id is None else tasks.inbound(ctx, db, role_id, task, handoff_id)
+        )
+        handoff_id = active_handoff["id"] if active_handoff else None
+        if not options.get("related_id") and not options.get("parent_id"):
+            options["related_id"] = tasks.from_handoff(db, ctx, handoff_id)
+        item = tasks.create(ctx, db, role_id, task, handoff_id=handoff_id, host=host, sid=sid, **options)
+    task_id = item["id"]
+    if not sid and item["host"] == host and item["status"] == "running":
+        sid, source = item["sid"], "execution"
+    sid = sessions.attach(ctx, db, sid=sid, host=host, parent_sid=parent_sid, source=source)
+    execution_id = tasks.start(ctx, db, item, host, sid, turn)
+    if active_handoff and active_handoff["status"] == "pending":
+        active_handoff = handoffs.accept(ctx, db, handoff_id)["handoff"]
 
-    if active_handoff and active_handoff["to_role"] == role_id and active_handoff["status"] == "pending":
-        active_handoff = handoffs.accept(ctx, db, active_handoff["id"])["handoff"]
+    from cli_text import labels
 
-    handoff_lines = []
+    tr = labels(cfg.get("lang"), task + card["name"])
+
+    def line(key, value):
+        return "- " + tr[key] + tr["sep"] + value
+
+    role_lines = [f"# {tr['brief']} · {card['name']} ({role_id})", line("task", task)]
+    if card["scope_dont"]:
+        role_lines.append(line("avoid", card["scope_dont"]))
+    if item["criteria"]:
+        role_lines.append(line("criteria", item["criteria"]))
+    if item["require_check"]:
+        role_lines.append(tr["check"])
+    if item["require_review"]:
+        role_lines.append(tr["review"])
+    mandatory = "\n".join(role_lines)
     if active_handoff:
-        handoff_lines.append(f"## 上一棒交接单 (#{active_handoff['id']} 来自 {active_handoff['from_name']})")
-        handoff_lines.append(f"- 主题：{active_handoff['task_title']}")
-        handoff_lines.append(f"- 摘要：{active_handoff['summary']}")
-        if active_handoff["deliverables"]:
-            handoff_lines.append("- 交付物：" + "，".join(active_handoff["deliverables"]))
-        if active_handoff["decisions"]:
-            handoff_lines.append("- 关键决定：" + "；".join(active_handoff["decisions"]))
-        if active_handoff["risks"]:
-            handoff_lines.append("- 风险与未完成：" + "；".join(active_handoff["risks"]))
-        if active_handoff["next_action"]:
-            handoff_lines.append(f"- 下一步建议：{active_handoff['next_action']}")
-
-    # 4. Memory Retrieval (Core always-on importance=5 + Task-relevant FTS/BM25 top hits)
-    always_rows = db.execute(
-        f"SELECT {memory.COLUMNS} FROM memories m WHERE {memory.VISIBLE_SQL} "
-        f"AND m.status='active' AND m.importance=5 ORDER BY m.owner=? DESC, m.updated_at DESC LIMIT 8",
-        (ctx.project, role_id, role_id, role_id),
-    ).fetchall()
-    always_items = [memory.item(r) for r in always_rows]
-    recalled = memory.search(ctx, db, query=task, reader=role_id, limit=10)["items"]
-
-    # Merge & deduplicate while preserving priority
-    seen_ids = set()
-    private_mems, shared_mems = [], []
-    for entry in always_items + recalled:
-        if entry["id"] in seen_ids:
+        h = active_handoff
+        role_lines.append(f"## {tr['handoff']} (#{h['id']} {tr['origin']} {h['from_name']})")
+        for key, field in (
+            ("subject", "task_title"),
+            ("summary", "summary"),
+            ("files", "deliverables"),
+            ("decisions", "decisions"),
+            ("risks", "risks"),
+            ("next", "next_action"),
+        ):
+            value = h[field]
+            if value:
+                role_lines.append(line(key, ", ".join(value) if isinstance(value, list) else value))
+    if item["related_id"]:
+        previous = tasks.get(ctx, db, item["related_id"])
+        role_lines.append(line("previous", previous["title"] + " — " + previous["outcome"]))
+        role_lines.extend(line("files", x) for x in previous["deliverables"])
+        role_lines.extend(line("decisions", x) for x in previous["decisions"])
+    if item["outcome"]:
+        role_lines.extend([item["outcome"], *item["remaining"], item["next_action"]])
+    if mode == "isolated":
+        for key, value in (
+            ("scope", card["scope_do"]),
+            ("style", style),
+            ("background", card["background"]),
+            ("preferences", card["personality"]),
+            ("methods", ", ".join(card["abilities"][:8])),
+        ):
+            if value:
+                role_lines.append(line(key, value))
+        if card["skills"]:
+            role_lines.append("## " + tr["skills"])
+            for skill in card["skills"]:
+                desc = f" — {skill['description']}" if skill.get("description") else ""
+                role_lines.append(f"- `{skill['name']}` · `{skill['entry']}`{desc}")
+    contract = tr["exit"]
+    footer = f"## {contract}\nTask {task_id} · {execution_id}\n" + (
+        f'billy finish {role_id} --execution-id {execution_id} --task "..." --outcome "..."'
+    )
+    # Reserve the exit contract and keep memory lines indivisible.
+    header = "\n".join(role_lines)
+    markdown = header + "\n\n" + footer + "\n"
+    clipped = _approx_tokens(markdown) > budget
+    if clipped:
+        lo, hi = 0, len(header)
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if _approx_tokens(header[:mid] + "…\n\n" + footer + "\n") <= budget:
+                lo = mid
+            else:
+                hi = mid - 1
+        if lo < len(mandatory):
+            raise scope.Error("budget_too_small_for_scope")
+        markdown = header[:lo] + "…\n\n" + footer + "\n"
+    if _approx_tokens(markdown) > budget:
+        raise scope.Error("budget_too_small_for_contract")
+    items = [] if clipped else memory.recall(ctx, db, reader=role_id, query=task, task_id=task_id)
+    injected = []
+    sections = {}
+    for m in items:
+        private = m["owner"] == role_id and m["visibility"] == "private"
+        heading = tr["private" if private else "shared"]
+        if len(sections.get(heading, [])) >= (8 if private else 6):
             continue
-        seen_ids.add(entry["id"])
-        if entry["owner"] == role_id and entry["visibility"] == "private":
-            private_mems.append(entry)
-        else:
-            shared_mems.append(entry)
-
-    # Budget allocation for memories
-    fixed_cost = _approx_tokens("\n".join(role_lines + skill_lines + handoff_lines))
-    exit_lines = [
-        "## 退场契约（完成后必做）",
-        "1. 专注职责边界内工作，不读取其他角色的私有记忆。",
-        f"2. 完成后执行 `billy finish {card['name']} --task \"...\" --outcome \"...\"` 写入交接单、提炼 0~3 条高价值总结记忆（若在独立 Subagent 会话中，优先传当前 Subagent 自己的会话 ID，或留空由宿主环境变量自动捕获）。",
-        "3. 若提炼出可复用的项目专属工作流，可用 `billy skill draft` 生成草稿待用户转正。",
-    ]
-    mem_budget = max(300, budget - fixed_cost - _approx_tokens("\n".join(exit_lines)))
-
-    shared_lines = []
-    if shared_mems:
-        raw_shared = [
-            f"- [{m['id']}|P{m['importance']}|{m['category']}] {m['conclusion']}"
-            + (f"（适用：{m['conditions']}）" if m["conditions"] else "")
-            for m in shared_mems[:6]
-        ]
-        trimmed = _truncate_to_tokens(raw_shared, int(mem_budget * 0.45))
-        if trimmed:
-            shared_lines = ["## 项目共享共识与决策"] + trimmed
-
-    private_lines = []
-    if private_mems:
-        raw_priv = [
-            f"- [{m['id']}|P{m['importance']}|{m['category']}] {m['conclusion']}"
-            + (f"（适用：{m['conditions']}）" if m["conditions"] else "")
-            for m in private_mems[:8]
-        ]
-        trimmed = _truncate_to_tokens(raw_priv, int(mem_budget * 0.55))
-        if trimmed:
-            private_lines = ["## 我的私有记忆与经验"] + trimmed
-
-    sections = [
-        "\n".join(role_lines),
-        "\n".join(skill_lines),
-        "\n".join(handoff_lines),
-        "\n".join(shared_lines),
-        "\n".join(private_lines),
-        "\n".join(exit_lines),
-    ]
-    markdown = "\n\n".join(s for s in sections if s.strip()) + "\n"
+        line = f"- [{m['id']}|P{m['importance']}|{m['category']}] {m['conclusion']}"
+        if m["conditions"]:
+            line += " (" + m["conditions"] + ")"
+        block = ("" if heading in sections else "## " + heading + "\n") + line + "\n"
+        if _approx_tokens(markdown + block) > budget:
+            continue
+        sections.setdefault(heading, []).append(line)
+        injected.append(m["id"])
+        markdown = markdown[: -len(footer) - 1] + block + footer + "\n"
+    if sections:
+        content = "".join("## " + name + "\n" + "\n".join(lines) + "\n" for name, lines in sections.items())
+        markdown = header + "\n\n" + content + footer + "\n"
+    memory.record_recall(ctx, db, role_id, task_id, items, injected)
     est_tokens = _approx_tokens(markdown)
-    sessions.log_event(ctx, db, "brief", role_id, {
-        "task": task,
-        "handoff_id": active_handoff["id"] if active_handoff else None,
-        "estimated_tokens": est_tokens,
-        "budget_tokens": budget,
-    })
-
-    return {
-        "role": {"id": role_id, "name": card["name"], "model_hint": card["model_hint"]},
-        "task": task,
-        "handoff_id": active_handoff["id"] if active_handoff else None,
-        "estimated_tokens": est_tokens,
-        "budget_tokens": budget,
-        "memory_ids": [m["id"] for m in (shared_mems[:6] + private_mems[:8])],
-        "brief_markdown": markdown,
-    }
+    result = dict(
+        task=task,
+        task_id=task_id,
+        execution_id=execution_id,
+        context_id=item["context_id"],
+        handoff_id=handoff_id,
+        estimated_tokens=est_tokens,
+        budget_tokens=budget,
+        mode=mode,
+        sid=sid,
+        route_reason=item["route_reason"],
+        truncated=clipped,
+    )
+    sessions.log_event(ctx, db, "brief", role_id, result, host=host)
+    return dict(
+        result,
+        role={"id": role_id, "name": card["name"], "model_hint": card["model_hint"]},
+        memory_ids=injected,
+        brief_markdown=markdown,
+    )
 
 
 def finish(
@@ -310,61 +233,153 @@ def finish(
     sid: str = "",
     turn: str = "",
     host: str | None = None,
+    task_id=None,
+    execution_id=None,
+    parent_sid="",
+    status="delivered",
+    verification="unverified",
+    evidence="",
+    remaining=(),
+    related_id=None,
+    context_id=None,
 ) -> dict:
     """Atomic one-shot exit: close incoming handoff, emit next handoff, persist summary memories & provenance."""
     card = roles.show(ctx, role)
     role_id = card["id"]
-    resolved_host = host or ctx.host
-    sid = (sid or "").strip() or scope.detect_sid()
+    resolved_host = scope.host_id(host or ctx.host)
+    source = "explicit" if sid else "environment"
+    sid = (sid or "").strip() or scope.detect_sid(resolved_host)
+    if skipped(ctx, db, sid, resolved_host, turn):
+        return {"finished": False, "skipped": True, "saved_memory_ids": [], "created_handoff": None}
     task = memory.required(task)
     outcome = memory.required(outcome)
-
-    # 1. Close incoming handoff(s): explicit complete_handoff_id, or auto-close accepted/briefed handoffs
-    closed_handoff = None
-    closed_handoff_ids: list[int] = []
-    if complete_handoff_id is not None:
-        closed_handoff = handoffs.done(ctx, db, complete_handoff_id)["handoff"]
-        closed_handoff_ids.append(closed_handoff["id"])
-    else:
-        to_close: list[int] = []
-        for row in db.execute(
-            "SELECT id FROM handoffs WHERE project=? AND to_role=? AND status='accepted' ORDER BY id ASC",
-            (ctx.project, role_id),
-        ).fetchall():
-            to_close.append(row["id"])
-        last_duty = db.execute(
-            "SELECT kind, payload FROM events WHERE project=? AND role_id=? AND kind IN ('brief','finish','abort') "
-            "ORDER BY id DESC LIMIT 1",
-            (ctx.project, role_id),
+    for ability in tasks.strings(abilities_learned):
+        if ability.splitlines() != [ability]:
+            raise scope.Error("invalid_ability")
+    # Never keep a copy of user notes in the retry key.
+    payload = [
+        role_id,
+        task,
+        outcome,
+        to_role,
+        deliverables,
+        decisions_summary,
+        risks,
+        next_action,
+        remember,
+        remember_shared,
+        decisions,
+        abilities_learned,
+        complete_handoff_id,
+        status,
+        verification,
+        evidence,
+        remaining,
+        related_id,
+        context_id,
+    ]
+    fingerprint = hashlib.sha256(tasks.encode(payload).encode()).hexdigest()
+    previous = None
+    if execution_id:
+        previous = db.execute(
+            "SELECT * FROM executions WHERE project=? AND id=? AND role_id=?",
+            (ctx.project, execution_id, role_id),
         ).fetchone()
-        if last_duty and last_duty["kind"] == "brief":
-            try:
-                b_payload = json.loads(last_duty["payload"] or "{}")
-            except ValueError:
-                b_payload = {}
-            bhid = b_payload.get("handoff_id")
-            if isinstance(bhid, int) and bhid not in to_close:
-                hrow = db.execute(
-                    "SELECT id FROM handoffs WHERE id=? AND project=? AND to_role=? AND status IN ('pending','accepted')",
-                    (bhid, ctx.project, role_id),
-                ).fetchone()
-                if hrow:
-                    to_close.append(hrow["id"])
-        if role_id == roles.MASTER:
-            for row in db.execute(
-                "SELECT id FROM handoffs WHERE project=? AND to_role=? AND status='pending' ORDER BY id ASC",
-                (ctx.project, role_id),
-            ).fetchall():
-                if row["id"] not in to_close:
-                    to_close.append(row["id"])
-        for hid in to_close:
-            closed = handoffs.done(ctx, db, hid)["handoff"]
-            closed_handoff_ids.append(closed["id"])
-            closed_handoff = closed
+        if not previous or (task_id and previous["task_id"] != task_id):
+            raise scope.Error("execution_mismatch")
+        task_id = previous["task_id"]
+    elif task_id:
+        previous = db.execute(
+            """SELECT * FROM executions WHERE project=? AND role_id=? AND task_id=?
+           ORDER BY rowid DESC LIMIT 1""",
+            (ctx.project, role_id, task_id),
+        ).fetchone()
+    elif sid and turn:
+        previous = db.execute(
+            """SELECT e.* FROM executions e JOIN tasks t ON e.task_id=t.id
+            WHERE e.project=? AND e.role_id=? AND e.host=? AND e.sid=? AND e.turn=? AND t.title=?
+            AND e.receipt IS NOT NULL ORDER BY e.rowid DESC LIMIT 1""",
+            (ctx.project, role_id, resolved_host, sid, turn, task),
+        ).fetchone()
+    if previous and previous["ended_at"]:
+        if previous["fingerprint"] != fingerprint or not previous["receipt"]:
+            raise scope.Error("execution_already_ended")
+        return json.loads(previous["receipt"])
+    item = tasks.choose(ctx, db, role_id, task, complete_handoff_id, task_id)
+    if item and (
+        context_id and context_id != item["context_id"] or related_id and related_id != item["related_id"]
+    ):
+        raise scope.Error("task_mismatch")
+    if item:
+        if item["status"] != "running":
+            raise scope.Error("start_task_with_brief")
+        active = db.execute(
+            "SELECT * FROM executions WHERE task_id=? AND ended_at IS NULL", (item["id"],)
+        ).fetchone()
+        if not active:
+            raise scope.Error("missing_execution")
+        execution_id = active["id"]
+        if not sid and active["host"] == resolved_host:
+            source = "execution"
+            sid = active["sid"]
+        if not turn and sid == active["sid"] and active["host"] == resolved_host:
+            turn = active["turn"]
+        if skipped(ctx, db, active["sid"], active["host"], active["turn"]) or skipped(
+            ctx, db, sid, resolved_host, turn
+        ):
+            return {"finished": False, "skipped": True, "saved_memory_ids": [], "created_handoff": None}
+        complete_handoff_id = item["handoff_id"]
+    else:
+        incoming = None
+        if complete_handoff_id is not None or not (context_id or related_id):
+            incoming = tasks.inbound(ctx, db, role_id, task, complete_handoff_id, finishing=True)
+        complete_handoff_id = incoming["id"] if incoming else None
+        item = tasks.create(
+            ctx,
+            db,
+            role_id,
+            task,
+            host=resolved_host,
+            sid=sid,
+            context_id=context_id,
+            related_id=related_id or tasks.from_handoff(db, ctx, complete_handoff_id),
+            handoff_id=complete_handoff_id,
+        )
+        execution_id = tasks.start(ctx, db, item, resolved_host, sid, turn)
+    task_id = item["id"]
+    tasks.validate_delivery(ctx, db, item, status, verification, remaining, evidence)
+    sid = sessions.attach(ctx, db, sid=sid, host=resolved_host, parent_sid=parent_sid, source=source)
+    tasks.close(
+        ctx,
+        db,
+        item,
+        execution_id,
+        resolved_host,
+        sid,
+        turn,
+        status,
+        outcome,
+        verification,
+        evidence,
+        deliverables,
+        decisions_summary,
+        remaining,
+        risks,
+        next_action,
+    )
+    closed_handoff = None
+    closed_handoff_ids = []
+    if complete_handoff_id is not None and status in ("delivered", "cancelled"):
+        tasks.inbound(ctx, db, role_id, task, complete_handoff_id)
+        change = handoffs.done if status == "delivered" else handoffs.cancel
+        closed_handoff = change(ctx, db, complete_handoff_id)["handoff"]
+        closed_handoff_ids.append(complete_handoff_id)
 
     # 2. Emit outgoing handoff (defaults to Billy if deliverables/risks/next_action exist or to_role specified)
     created_handoff = None
-    if to_role or deliverables or risks or next_action:
+    if to_role or (
+        status == "delivered" and (deliverables or risks or next_action) and role_id != roles.MASTER
+    ):
         target = to_role or roles.MASTER
         created_handoff = handoffs.create(
             ctx,
@@ -406,14 +421,17 @@ def finish(
             source_sid=sid,
             source_host=resolved_host,
             supersedes=entry.get("supersedes"),
+            scope=entry.get("scope"),
+            expires_at=entry.get("expires_at"),
+            task_id=task_id,
         )
         saved_memory_ids.append(res["id"])
         return res["id"]
 
-    for item in remember:
-        _save_entry(item, "private")
-    for item in remember_shared:
-        _save_entry(item, "public")
+    for note in remember:
+        _save_entry(note, "private")
+    for note in remember_shared:
+        _save_entry(note, "public")
 
     for dec in decisions:
         d = dict(dec)
@@ -422,24 +440,33 @@ def finish(
         mid = sessions.record_decision(ctx, db, d, source_sid=sid, source_host=resolved_host)
         saved_memory_ids.append(mid)
 
-    # 4. Persist learned abilities
+    # Transactional outbox. Materialize only *after* SQLite commits; recover on next entry.
     learned = []
     for ab in abilities_learned:
-        r = sessions.learn_role(ctx, db, role_id, ab, sid=sid or None)
-        if r.get("changed"):
-            learned.append(ab)
+        ab = ab.strip()
+        if ab in card["abilities"] or ab in learned:
+            continue
+        db.execute("INSERT OR IGNORE INTO pending_learning VALUES(?,?)", (role_id, ab))
+        if sid:
+            sk = sessions.session_key(ctx, db, sid, create=True, host=resolved_host)
+            db.execute(
+                "INSERT OR IGNORE INTO growth VALUES(?,?,'learned',?)",
+                (sk, role_id, sessions.ability_key(ab)),
+            )
+        learned.append(ab)
 
     # 5. Record real session/turn trace when host session id is available
     recorded_session = False
     if sid:
         turn_id = turn or ("t_" + uuid4().hex[:8])
         turn_row = sessions.pending(ctx, db, sid, turn_id, host=resolved_host)
+        tid = turn_row["ident"]
         if turn_row["state"] == "pending":
-            tid = turn_row["ident"]
             db.execute(
                 "UPDATE turns SET topic=?, outcome=?, state='recorded' WHERE ident=?",
                 (task, outcome, tid),
             )
+        if turn_row["state"] in ("pending", "recorded"):
             db.execute(
                 "INSERT INTO actions VALUES(?,?,?,?,?)",
                 (tid, role_id, task, outcome, "observed"),
@@ -456,13 +483,31 @@ def finish(
     ).fetchone()[0]
     needs_consolidation = active_mem_count >= cfg.get("consolidate_threshold", 50)
 
-    sessions.log_event(ctx, db, "finish", role_id, {
-        "task": task,
-        "handoff_id": created_handoff["id"] if created_handoff else None,
-        "memory_count": len(saved_memory_ids),
-    })
+    sessions.log_event(
+        ctx,
+        db,
+        "finish",
+        role_id,
+        {
+            "task": task,
+            "handoff_id": created_handoff["id"] if created_handoff else None,
+            "memory_count": len(saved_memory_ids),
+            "sid": sid,
+            "task_id": task_id,
+            "execution_id": execution_id,
+            "status": status,
+            "route_reason": item["route_reason"],
+        },
+        host=resolved_host,
+    )
 
-    return {
+    result = {
+        "task_id": task_id,
+        "execution_id": execution_id,
+        "context_id": item["context_id"],
+        "status": status,
+        "verification": verification,
+        "feedback": item["feedback"],
         "finished": True,
         "role_id": role_id,
         "role_name": card["name"],
@@ -476,20 +521,46 @@ def finish(
         "needs_consolidation": needs_consolidation,
     }
 
+    db.execute(
+        "UPDATE executions SET receipt=?,fingerprint=?,emitted_handoff=? WHERE id=?",
+        (tasks.encode(result), fingerprint, created_handoff["id"] if created_handoff else None, execution_id),
+    )
+    return result
+
 
 def abort(
     ctx: scope.Scope,
     db,
     role: str,
     reason: str = "",
+    task_id=None,
+    execution_id=None,
+    sid="",
+    turn="",
 ) -> dict:
     """Cancel an in-progress spotlight assignment (e.g. interrupted Subagent) cleanly."""
     card = roles.show(ctx, role)
     role_id = card["id"]
     clean_reason = (reason or "").strip()
-    sessions.log_event(ctx, db, "abort", role_id, {
-        "reason": clean_reason,
-    })
+    if execution_id:
+        row = db.execute(
+            "SELECT task_id FROM executions WHERE project=? AND role_id=? AND id=? AND ended_at IS NULL",
+            (ctx.project, role_id, execution_id),
+        ).fetchone()
+        if not row or task_id and row[0] != task_id:
+            raise scope.Error("execution_mismatch")
+        task_id = row[0]
+    item = tasks.choose(ctx, db, role_id, task_id=task_id)
+    if item:
+        active = db.execute(
+            "SELECT * FROM executions WHERE task_id=? AND ended_at IS NULL", (item["id"],)
+        ).fetchone()
+        if active and skipped(ctx, db, active["sid"], active["host"], active["turn"]):
+            return {"skipped": True, "aborted": False}
+        tasks.update(ctx, db, item["id"], status="cancelled", reason=clean_reason)
+    else:
+        sid = sessions.attach(ctx, db, sid=sid)
+        sessions.log_event(ctx, db, "abort", role_id, {"reason": clean_reason, "sid": sid, "turn": turn})
     return {
         "aborted": True,
         "role_id": role_id,
@@ -515,15 +586,22 @@ def dashboard(ctx: scope.Scope, db, out_md: str | None = None, out_html: str | N
             "SELECT count(*) FROM memories WHERE project=? AND owner=? AND status='active' AND visibility!='private'",
             (ctx.project, c["id"]),
         ).fetchone()[0]
-        role_stats.append({
-            "id": c["id"], "name": c["name"], "status": c["status"],
-            "scope_do": c["scope_do"], "scope_dont": c["scope_dont"],
-            "personality": c["personality"], "skills": [s["name"] for s in c["skills"]],
-            "private_memories": priv, "shared_memories": shared,
-        })
+        role_stats.append(
+            {
+                "id": c["id"],
+                "name": c["name"],
+                "status": c["status"],
+                "scope_do": c["scope_do"],
+                "scope_dont": c["scope_dont"],
+                "personality": c["personality"],
+                "skills": [s["name"] for s in c["skills"]],
+                "private_memories": priv,
+                "shared_memories": shared,
+            }
+        )
 
     md_lines = [
-        f"# 24 Billys 项目团队看板",
+        "# 24 Billys 项目团队看板",
         f"- 项目：`{ctx.project}`",
         f"- 分裂模式：`{cfg['split_mode']}` | 风格：`{cfg['style']}` | 简报预算：`{cfg['brief_budget_tokens']} tokens`",
         "",
@@ -533,17 +611,23 @@ def dashboard(ctx: scope.Scope, db, out_md: str | None = None, out_html: str | N
     ]
     for r in role_stats:
         sk = ", ".join(r["skills"]) if r["skills"] else "-"
-        md_lines.append(f"| **{r['name']}** | `{r['status']}` | {r['private_memories']} / {r['shared_memories']} | {sk} | {r['scope_do'] or '-'} |")
+        md_lines.append(
+            f"| **{r['name']}** | `{r['status']}` | {r['private_memories']} / {r['shared_memories']} | {sk} | {r['scope_do'] or '-'} |"
+        )
 
     if drafts:
         md_lines.extend(["", "## 待转正的草稿技能"])
         for d in drafts:
-            md_lines.append(f"- `{d['slug']}` (作者: {d['created_by_name'] or d['created_by']}): {d['description']}")
+            md_lines.append(
+                f"- `{d['slug']}` (作者: {d['created_by_name'] or d['created_by']}): {d['description']}"
+            )
 
     if recent_handoffs:
         md_lines.extend(["", "## 最近交接链路"])
         for h in recent_handoffs:
-            md_lines.append(f"- **#{h['id']}** `{h['status']}` {h['from_name']} → {h['to_name']}：**{h['task_title']}** — {h['summary']}")
+            md_lines.append(
+                f"- **#{h['id']}** `{h['status']}` {h['from_name']} → {h['to_name']}：**{h['task_title']}** — {h['summary']}"
+            )
 
     md_text = "\n".join(md_lines) + "\n"
     written = {}
@@ -562,7 +646,13 @@ def dashboard(ctx: scope.Scope, db, out_md: str | None = None, out_html: str | N
         scope.atomic(p, doc)
         written["html_path"] = str(p)
 
-    return {"roles": role_stats, "drafts": drafts, "recent_handoffs": recent_handoffs, "markdown": md_text, **written}
+    return {
+        "roles": role_stats,
+        "drafts": drafts,
+        "recent_handoffs": recent_handoffs,
+        "markdown": md_text,
+        **written,
+    }
 
 
 COMMANDS = {

@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from support import BillyCase
 
@@ -32,7 +33,9 @@ class History(BillyCase):
         binary = self.temp / "codex"
         binary.write_text(FAKE)
         binary.chmod(0o700)
-        self.env["PATH"] = str(self.temp) + ":" + self.env["PATH"]
+        if os.name=="nt":
+            binary.with_suffix(".cmd").write_text('@python "%~dp0codex" %*\n')
+        self.env["PATH"] = str(self.temp) + os.pathsep + self.env["PATH"]
         ids, cursor = [], None
         for _ in range(5):
             page = self.call("history.list", root=str(self.cwd), cursor=cursor)

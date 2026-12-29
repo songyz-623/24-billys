@@ -80,50 +80,56 @@ def locked(directory: Path):
             yield
 
 
+# A weak host marker is never paired with another application's native SID.
+HOST_ENV = {
+    "antigravity": (("ANTIGRAVITY_CONVERSATION_ID",), ("ANTIGRAVITY_HOME",)),
+    "claude-code": (("CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID"), ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")),
+    "codex": (("CODEX_THREAD_ID",), ("CODEX_CI",)),
+    "opencode": (("OPENCODE_SESSION_ID",), ("OPENCODE",)),
+    "trae": (("TRAE_SESSION_ID",), ("TRAE_IDE",)),
+    "hermes": (("HERMES_SESSION_ID",), ("HERMES_HOME",)),
+    "kimi": (("KIMI_SESSION_ID",), ("KIMI_CODE",)),
+    "cursor": (("CURSOR_SESSION_ID",), ("CURSOR_TRACE_ID",)),
+    "gemini": (("GEMINI_SESSION_ID",), ("GEMINI_CLI",)),
+}
+
+
+def _host_candidates():
+    return [host for host, (ids, markers) in HOST_ENV.items()
+            if any(os.environ.get(key) for key in ids + markers)]
+
+
 def detect_host() -> str:
-    """Auto-detect current host for provenance tagging only (never splits project data)."""
     explicit = os.environ.get("BILLY_HOST")
     if explicit:
         return host_id(explicit)
-    checks = (
-        ("ANTIGRAVITY_CONVERSATION_ID", "antigravity"),
-        ("ANTIGRAVITY_HOME", "antigravity"),
-        ("CLAUDECODE", "claude-code"),
-        ("CLAUDE_CODE_ENTRYPOINT", "claude-code"),
-        ("CODEX_THREAD_ID", "codex"),
-        ("CODEX_CI", "codex"),
-        ("OPENCODE", "opencode"),
-        ("TRAE_IDE", "trae"),
-        ("HERMES_HOME", "hermes"),
-        ("KIMI_CODE", "kimi"),
-        ("CURSOR_TRACE_ID", "cursor"),
-        ("GEMINI_CLI", "gemini"),
-    )
-    for env_key, name in checks:
-        if os.environ.get(env_key):
-            return name
-    return "cli"
+    found = _host_candidates()
+    return found[0] if len(found) == 1 else "cli"
 
 
-def detect_sid() -> str:
-    """Auto-detect current host or Subagent session ID from environment when available (never fabricated)."""
-    for env_key in (
-        "BILLY_SID",
-        "ANTIGRAVITY_CONVERSATION_ID",
-        "CODEX_THREAD_ID",
-        "CLAUDE_SESSION_ID",
-        "CLAUDE_CODE_SESSION_ID",
-        "OPENCODE_SESSION_ID",
-        "GEMINI_SESSION_ID",
-        "CURSOR_SESSION_ID",
-    ):
-        val = (os.environ.get(env_key) or "").strip()
-        if val and not any(ch.isspace() for ch in val) and len(val) <= 128:
-            return val
-    return ""
+def detect_sid(host: str | None = None) -> str:
+    """Select only evidence for the chosen host. Ambiguous evidence stays unbound."""
+    resolved = host_id(host)
+    pinned = (os.environ.get("BILLY_SID") or "").strip()
+    binding = os.environ.get("BILLY_HOST")
+    if pinned and binding and resolved == host_id(binding):
+        candidates = {pinned}
+    elif pinned and not binding and resolved == "cli" and not _host_candidates():
+        candidates = {pinned}
+    else:
+        keys = HOST_ENV.get(resolved, ((), ()))[0]
+        candidates = {os.environ.get(key, "").strip() for key in keys} - {""}
+        if pinned and not binding and pinned not in candidates:
+            return ""
+    if len(candidates) != 1:
+        return ""
+    sid = candidates.pop()
+    return sid if sid.isprintable() and not any(ch.isspace() for ch in sid) and len(sid) <= 128 else ""
 
 
 def host_id(host: str | None = None) -> str:
+    if host is not None and not isinstance(host, str):
+        raise Error("invalid_host")
     name = detect_host() if host is None else host.strip().lower()
     if not HOST_PATTERN.fullmatch(name):
         raise Error("invalid_host")
@@ -292,6 +298,35 @@ def save_config(ctx: Scope, updates: dict) -> dict:
     return cfg
 
 
+def ignore_private_data(raw: bytes | None) -> bytes:
+    """Merge without reformatting user patterns, comments or existing line endings."""
+    raw = raw or b""
+    entries = (
+        b"billy.db", b"billy.db-wal", b"billy.db-shm", b"billy.db-journal",
+        b".billy.lock", b"/backups/", b"/skill-data/candidates/",
+        b"/skill-data/trials/", b"/hosts/", b"__pycache__/",
+    )
+    existing = set(raw.splitlines())
+    missing = [line for line in entries if line not in existing]
+    if not missing:
+        return raw
+    newline = b"\r\n" if b"\r\n" in raw else b"\n"
+    if raw and not raw.endswith(b"\n"):
+        raw += newline
+    return raw + newline.join(missing) + newline
+
+
+def _ignore_project_files(ctx: Scope) -> None:
+    path = ctx.directory / ".gitignore"
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise Error("invalid_gitignore")
+    original = path.read_bytes() if path.is_file() else b""
+    updated = ignore_private_data(original)
+    if updated != original:
+        with path.open("ab") as output:
+            output.write(updated[len(original):])
+
+
 def materialize(ctx: Scope) -> None:
     """Ensure unified .billy/ directory structure and config exist cleanly."""
     ctx.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -319,6 +354,8 @@ def enable(mode: str = "project", root: str | Path | None = None, *, host: str |
     ctx = Scope(target / ".billy", str(target), False, resolved_host) if mode == "project" else global_scope(str(target), host=resolved_host)
     with locked(ctx.directory):
         materialize(ctx)
+        if not ctx.global_roles:
+            _ignore_project_files(ctx)
         updates = {}
         if split_mode is not None:
             updates["split_mode"] = split_mode

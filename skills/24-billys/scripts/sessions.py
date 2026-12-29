@@ -3,44 +3,85 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 
 import memory
 import roles as role_files
+import scope
 from scope import Error, Scope, now_iso
 
 
-def log_event(ctx: Scope, db, kind: str, role_id: str = "", payload: dict | None = None) -> None:
+def log_event(ctx: Scope, db, kind: str, role_id: str = "", payload: dict | None = None,
+              host: str | None = None) -> None:
     db.execute(
         "INSERT INTO events(project, host, kind, role_id, payload, created_at) VALUES(?,?,?,?,?,?)",
-        (ctx.project, ctx.host, kind, role_id, json.dumps(payload or {}, ensure_ascii=False), now_iso()),
+        (ctx.project, scope.host_id(host or ctx.host), kind, role_id,
+         json.dumps(payload or {}, ensure_ascii=False), now_iso()),
     )
 
 
-def session_key(ctx: Scope, db, sid: str, create: bool = False, host: str | None = None) -> int:
+def resolve_host(ctx, db, sid, host=None):
+    """Only a bare legacy CLI lookup may infer a unique historical host."""
+    if host or ctx.host != "cli" or os.environ.get("BILLY_HOST"):
+        return scope.host_id(host or ctx.host)
+    rows = db.execute("""SELECT host FROM sessions WHERE project=? AND sid=?
+        UNION SELECT source_host FROM memories WHERE project=? AND source_sid=?
+        UNION SELECT source_host FROM handoffs WHERE project=? AND source_sid=?""",
+        (ctx.project, sid) * 3).fetchall()
+    if len(rows) > 1:
+        raise Error("ambiguous_session")
+    return rows[0][0] if rows else ctx.host
+
+
+def attach(ctx: Scope, db, sid: str = "", host: str | None = None,
+           parent_sid: str = "", source: str = "") -> str:
+    resolved = scope.host_id(host or ctx.host)
+    if not sid:
+        sid = scope.detect_sid(resolved)
+        source = source or "environment"
+    if sid:
+        sid = memory.required(sid)
+        session_key(ctx, db, sid, create=True, host=resolved, parent_sid=parent_sid, source=source)
+    return sid or ""
+
+
+def session_key(ctx: Scope, db, sid: str, create: bool = False, host: str | None = None,
+                parent_sid: str = "", source: str = "") -> int:
     sid = memory.required(sid)
-    resolved_host = host or ctx.host
+    resolved = scope.host_id(host or ctx.host) if create else resolve_host(ctx, db, sid, host)
+    key = (ctx.project, resolved, sid)
     if create:
-        db.execute(
-            "INSERT OR IGNORE INTO sessions(project, host, sid, created_at) VALUES(?,?,?,?)",
-            (ctx.project, resolved_host, sid, now_iso()),
-        )
-    row = db.execute(
-        "SELECT ident FROM sessions WHERE project=? AND host=? AND sid=?",
-        (ctx.project, resolved_host, sid),
-    ).fetchone()
-    if not row and not create:
-        # Cross-host lookup fallback when querying by sid alone
-        row = db.execute(
-            "SELECT ident FROM sessions WHERE project=? AND sid=? ORDER BY ident DESC LIMIT 1",
-            (ctx.project, sid),
-        ).fetchone()
+        if parent_sid:
+            parent_sid = memory.required(parent_sid)
+            existing = db.execute("SELECT parent_sid FROM sessions WHERE project=? AND host=? AND sid=?",
+                                  key).fetchone()
+            if existing and existing[0] and existing[0] != parent_sid:
+                raise Error("conflicting_session_parent")
+            cycle = db.execute("""WITH RECURSIVE ancestors(sid) AS (
+                VALUES(?) UNION SELECT s.parent_sid FROM sessions s JOIN ancestors a ON a.sid=s.sid
+                WHERE s.project=? AND s.host=? AND s.parent_sid<>'')
+                SELECT 1 FROM ancestors WHERE sid=?""", (parent_sid, *key)).fetchone()
+            if cycle:
+                raise Error("invalid_session_parent")
+            db.execute("""INSERT OR IGNORE INTO sessions(project,host,sid,source)
+                          VALUES(?,?,?,'parent')""", (ctx.project, resolved, parent_sid))
+        ts = now_iso()
+        db.execute("""INSERT INTO sessions(project,host,sid,created_at,last_activity_at,source,parent_sid)
+            VALUES(?,?,?,?,?,?,?) ON CONFLICT(project,host,sid) DO UPDATE SET
+            created_at=CASE WHEN created_at='' THEN excluded.created_at ELSE created_at END,
+            last_activity_at=excluded.last_activity_at,
+            parent_sid=CASE WHEN parent_sid='' THEN excluded.parent_sid ELSE parent_sid END,
+            source=CASE WHEN source IN ('legacy','parent') OR excluded.source='hook'
+                        THEN excluded.source ELSE source END""",
+            (*key, ts, ts, source or "explicit", parent_sid or ""))
+    row = db.execute("SELECT ident FROM sessions WHERE project=? AND host=? AND sid=?", key).fetchone()
     if not row:
         raise Error("not_found")
     return row["ident"]
 
 
-def seen(ctx: Scope, db, sid: str, host: str | None = None) -> dict:
-    sk = session_key(ctx, db, sid, create=True, host=host)
+def seen(ctx: Scope, db, sid: str, host: str | None = None, parent_sid: str = "", source: str = "") -> dict:
+    sk = session_key(ctx, db, sid, create=True, host=host, parent_sid=parent_sid, source=source)
     analyzed = db.execute("SELECT 1 FROM turns WHERE session=? AND state='recorded' LIMIT 1", (sk,)).fetchone()
     return {"sid": sid, "host": host or ctx.host, "state": "analyzed" if analyzed else "indexed"}
 
@@ -53,7 +94,7 @@ def pending(ctx: Scope, db, sid: str, turn: str, host: str | None = None):
 
 
 def skip(ctx: Scope, db, sid: str, turn: str, host: str | None = None) -> dict:
-    row = pending(ctx, db, sid, turn, host=host)
+    row = pending(ctx, db, sid, turn, host=resolve_host(ctx, db, sid, host))
     if row["state"] == "recorded":
         raise Error("already_recorded")
     tid = row["ident"]
@@ -117,8 +158,16 @@ def record_decision(ctx: Scope, db, decision: dict, source_sid: str = "", source
     return mid
 
 
-def record(ctx: Scope, db, sid: str, turn: str, report: dict, host: str | None = None) -> dict:
-    resolved_host = host or ctx.host
+def record(ctx: Scope, db, sid: str, turn: str, report: dict, host: str | None = None,
+           execution_id: str = "", parent_sid: str = "") -> dict:
+    sid, turn = memory.required(sid), memory.required(turn)
+    resolved_host = resolve_host(ctx, db, sid, host)
+    current = db.execute("""SELECT t.* FROM turns t JOIN sessions s ON t.session=s.ident
+        WHERE s.project=? AND s.host=? AND s.sid=? AND t.turn=?""", (ctx.project, resolved_host, sid, turn)).fetchone()
+    if current and current["state"] == "skipped":
+        return {"applied": False, "memory_ids": []}
+    if parent_sid:
+        attach(ctx, db, sid, resolved_host, parent_sid)
     current = pending(ctx, db, sid, turn, host=resolved_host)
     tid = current["ident"]
     position = report.get("turn_order")
@@ -126,12 +175,24 @@ def record(ctx: Scope, db, sid: str, turn: str, report: dict, host: str | None =
         raise Error("invalid_turn_order")
     if current["state"] == "recorded" and current["position"] is None and position is not None:
         db.execute("UPDATE turns SET position=? WHERE ident=?", (position, tid))
-    if current["state"] != "pending":
+    participants = sorted({a["role_id"] for a in report.get("actions", [])})
+    key = "execution:" + execution_id if execution_id else "roles:" + json.dumps(participants)
+    digest = hashlib.sha256(json.dumps(report, sort_keys=True).encode("utf8")).hexdigest()
+    prior = db.execute("SELECT digest FROM turn_reports WHERE turn=? AND report_key=?", (tid, key)).fetchone()
+    if prior and execution_id and prior[0] != digest:
+        raise Error("conflicting_replay")
+    if prior:
         return {"applied": False, "memory_ids": []}
-    db.execute(
-        "UPDATE turns SET topic=?, outcome=?, position=?, state='recorded' WHERE ident=?",
-        (report.get("topic", ""), report.get("outcome", ""), position, tid),
-    )
+    if current["state"] == "recorded" and not execution_id:
+        # A legacy turn has no per-participant receipt, so retain v2 replay semantics.
+        if not participants or not db.execute("SELECT 1 FROM turn_reports WHERE turn=?", (tid,)).fetchone():
+            return {"applied": False, "memory_ids": []}
+    db.execute("INSERT INTO turn_reports VALUES(?,?,?)", (tid, key, digest))
+    if current["state"] == "pending":
+        db.execute(
+            "UPDATE turns SET topic=?, outcome=?, position=?, state='recorded' WHERE ident=?",
+            (report.get("topic", ""), report.get("outcome", ""), position, tid),
+        )
     for action in report.get("actions", []):
         card = role_files.show(ctx, action["role_id"])
         db.execute(
@@ -141,8 +202,7 @@ def record(ctx: Scope, db, sid: str, turn: str, report: dict, host: str | None =
     ids = []
     for entry in report.get("new_memories", []):
         payload = dict(entry)
-        payload.setdefault("source_sid", sid)
-        payload.setdefault("source_host", resolved_host)
+        payload.update(source_sid=sid, source_host=resolved_host)
         mid = memory.put(ctx, db, **payload)["id"]
         link(ctx, db, tid, mid, "formed")
         ids.append(mid)
@@ -182,9 +242,39 @@ def decorate(ctx: Scope, rows) -> list[dict]:
     return [dict(dict(row), name=names.get(row["role_id"], "已删除角色")) for row in rows]
 
 
+def list_sessions(ctx: Scope, db, host: str | None = None, query: str = "",
+                  offset: int = 0, limit: int = 50) -> dict:
+    if type(limit) is not int or not 1 <= limit <= 500 or type(offset) is not int or offset < 0:
+        raise Error("invalid_page")
+    params = [ctx.project]
+    where = "s.project=?"
+    if host:
+        where += " AND s.host=?"
+        params.append(scope.host_id(host))
+    if query:
+        needle = query.strip().lower()
+        role_ids = [r["id"] for r in role_files.cards(ctx) if needle in r["name"].lower()]
+        matches = ",".join("?" for _ in role_ids) or "NULL"
+        where += f""" AND (
+            instr(lower(s.host||' '||s.sid||' '||s.created_at||' '||s.last_activity_at),?)
+            OR EXISTS (SELECT 1 FROM turns t LEFT JOIN actions a ON t.ident=a.turn
+                       WHERE t.session=s.ident AND (instr(lower(t.topic),?) OR a.role_id IN ({matches})))
+            OR EXISTS (SELECT 1 FROM tasks w WHERE w.project=s.project AND w.host=s.host AND w.sid=s.sid
+                       AND (instr(lower(w.title),?) OR w.role_id IN ({matches})))
+            OR EXISTS (SELECT 1 FROM handoffs h WHERE h.project=s.project AND h.source_host=s.host
+                       AND h.source_sid=s.sid AND (instr(lower(h.task_title||' '||h.deliverables),?)
+                       OR h.from_role IN ({matches}))))"""
+        params.extend([needle] + [needle, *role_ids] * 3)
+    total = db.execute("SELECT count(*) FROM sessions s WHERE " + where, params).fetchone()[0]
+    rows = db.execute(f"""SELECT host,sid,parent_sid,source,created_at,last_activity_at
+        FROM sessions s WHERE {where} ORDER BY last_activity_at DESC,ident DESC LIMIT ? OFFSET ?""",
+        (*params, limit, offset))
+    return {"sessions": [dict(r) for r in rows], "total": total, "offset": offset, "limit": limit}
+
+
 def show(ctx: Scope, db, sid: str, host: str | None = None) -> dict:
     sk = session_key(ctx, db, sid, host=host)
-    sess = db.execute("SELECT host, sid FROM sessions WHERE ident=?", (sk,)).fetchone()
+    sess = db.execute("SELECT host, sid, parent_sid, source, created_at, last_activity_at FROM sessions WHERE ident=?", (sk,)).fetchone()
     turns = [
         dict(r)
         for r in db.execute(
@@ -212,8 +302,7 @@ def show(ctx: Scope, db, sid: str, host: str | None = None) -> dict:
         (sk,),
     )
     return {
-        "sid": sess["sid"],
-        "host": sess["host"],
+        **dict(sess),
         "state": "analyzed" if done else "indexed",
         "topic": next((t["topic"] for t in reversed(done) if t["topic"]), ""),
         "outcome": next((t["outcome"] for t in reversed(done) if t["outcome"]), ""),
@@ -254,19 +343,23 @@ def history(ctx: Scope, db, id: str) -> dict:
     return {"actions": decorate(ctx, rows), "growth": growth}
 
 
-def ensure_role(ctx: Scope, db, origin_sid: str | None = None, **args) -> dict:
+def ensure_role(ctx: Scope, db, origin_sid: str | None = None, host: str | None = None,
+                parent_sid: str = "", **args) -> dict:
+    origin_sid = attach(ctx, db, origin_sid, host, parent_sid)
     card = role_files.ensure(ctx, origin_sid=origin_sid, **args)
     if card["created"]:
         if origin_sid:
-            sk = session_key(ctx, db, origin_sid, create=True)
+            sk = session_key(ctx, db, origin_sid, create=True, host=host)
             db.execute("INSERT OR IGNORE INTO growth VALUES(?, ?, 'born', '')", (sk, card["id"]))
-        log_event(ctx, db, "split", card["id"], {"name": card["name"], "origin_sid": origin_sid or ""})
+        log_event(ctx, db, "split", card["id"], {"name": card["name"], "origin_sid": origin_sid or ""}, host=host)
     return card
 
 
-def learn_role(ctx: Scope, db, id: str, ability: str, sid: str | None = None) -> dict:
+def learn_role(ctx: Scope, db, id: str, ability: str, sid: str | None = None,
+               host: str | None = None, parent_sid: str = "") -> dict:
+    sid = attach(ctx, db, sid, host, parent_sid)
     card = role_files.show(ctx, id)
-    sk = session_key(ctx, db, sid, create=True) if sid is not None else None
+    sk = session_key(ctx, db, sid, host=host or ctx.host) if sid else None
     result = role_files.learn(ctx, card["id"], ability)
     if result["changed"] and sk is not None:
         db.execute("INSERT OR IGNORE INTO growth VALUES(?, ?, 'learned', ?)", (sk, card["id"], ability_key(ability)))
@@ -305,9 +398,11 @@ def joint(ctx: Scope, db, roles: list[str]) -> dict:
     return {"sessions": [r["sid"] for r in rows], "details": [dict(r) for r in rows]}
 
 
-def revise(ctx: Scope, db, id: str, conclusion: str, conditions: str, sid: str, turn: str) -> dict:
+def revise(ctx: Scope, db, id: str, conclusion: str, conditions: str, sid: str, turn: str,
+           host: str | None = None) -> dict:
     row = memory.managed(ctx, db, id)
-    t = pending(ctx, db, sid, turn)
+    memory.check_mutable(ctx, db, id)
+    t = pending(ctx, db, sid, turn, host=resolve_host(ctx, db, sid, host))
     if t["state"] == "skipped":
         raise Error("turn_skipped")
     already = db.execute(
@@ -335,6 +430,7 @@ COMMANDS = {
     "role.reflect": reflect,
     "memory.revise": revise,
     "session.seen": seen,
+    "session.list": list_sessions,
     "session.record": record,
     "session.show": show,
     "session.skip": skip,

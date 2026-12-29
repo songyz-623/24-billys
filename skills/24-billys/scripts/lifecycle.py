@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 import shutil
 import sqlite3
@@ -19,6 +18,12 @@ import store
 
 
 def recover(ctx: scope.Scope, db) -> None:
+    learning = db.execute("SELECT role_id, ability FROM pending_learning ORDER BY rowid").fetchall()
+    for rid, ability in learning:
+        roles.learn(ctx, rid, ability)
+        db.execute("DELETE FROM pending_learning WHERE role_id=? AND ability=?", (rid, ability))
+    if learning:
+        db.commit()
     pending = db.execute("SELECT kind, target FROM file_cleanup").fetchall()
     if not pending:
         return
@@ -48,6 +53,7 @@ def remove_memory(db, id: str) -> None:
     old = db.execute("SELECT rowid FROM memories WHERE id=?", (id,)).fetchone()
     if old:
         traits = [r[0] for r in db.execute("SELECT trait_key FROM trait_sources WHERE memory_id=?", (id,))]
+        db.execute("UPDATE memories SET superseded_by=NULL WHERE superseded_by=?", (id,))
         db.execute("DELETE FROM memories WHERE id=?", (id,))
         for key in traits:
             if not db.execute("SELECT 1 FROM trait_sources WHERE trait_key=?", (key,)).fetchone():
@@ -81,6 +87,8 @@ def preview(ctx: scope.Scope, db, id: str) -> dict:
 def delete(ctx: scope.Scope, db, id: str, keep_shared: list[str] = ()) -> dict:
     impact = preview(ctx, db, id)
     role_id = impact["id"]
+    if db.execute("SELECT 1 FROM tasks WHERE role_id=? AND status NOT IN ('delivered','cancelled')",(role_id,)).fetchone():
+        raise scope.Error("reassign_active_tasks_first")
     keep_list = list(keep_shared)
     if not set(keep_list).issubset(impact["shared_ids"]):
         raise scope.Error("invalid_shared_selection")
@@ -91,6 +99,8 @@ def delete(ctx: scope.Scope, db, id: str, keep_shared: list[str] = ()) -> dict:
         else:
             remove_memory(db, mid)
     db.execute("DELETE FROM memory_grants WHERE reader=?", (role_id,))
+    if memory._meta_exists(db):
+        db.execute("DELETE FROM memory_events_v1 WHERE reader=?", (role_id,))
     db.execute("INSERT OR IGNORE INTO file_cleanup VALUES('role', ?)", (role_id,))
     sessions.log_event(ctx, db, "delete", role_id, {"name": impact["name"], "kept_shared": len(keep_list)})
     db.commit()
@@ -118,11 +128,11 @@ def merge(ctx: scope.Scope, db, source: str, target: str) -> dict:
 
     # 2. Reassign memories cleanly (avoiding nonce conflicts)
     moved_memories = 0
-    for row in db.execute("SELECT id, nonce FROM memories WHERE owner=?", (src_id,)).fetchall():
+    for row in db.execute("SELECT id, nonce, project FROM memories WHERE owner=?", (src_id,)).fetchall():
         new_nonce = row["nonce"]
         conflict = db.execute(
             "SELECT 1 FROM memories WHERE project=? AND owner=? AND nonce=?",
-            (ctx.project, dst_id, new_nonce),
+            (row["project"], dst_id, new_nonce),
         ).fetchone()
         if conflict:
             new_nonce = f"merged:{src_id}:{row['id']}"
@@ -134,8 +144,13 @@ def merge(ctx: scope.Scope, db, source: str, target: str) -> dict:
     for row in db.execute("SELECT memory_id FROM memory_grants WHERE reader=?", (src_id,)).fetchall():
         db.execute("INSERT OR IGNORE INTO memory_grants VALUES(?, ?)", (row["memory_id"], dst_id))
     db.execute("DELETE FROM memory_grants WHERE reader=?", (src_id,))
-    db.execute("UPDATE handoffs SET from_role=? WHERE project=? AND from_role=?", (dst_id, ctx.project, src_id))
-    db.execute("UPDATE handoffs SET to_role=? WHERE project=? AND to_role=?", (dst_id, ctx.project, src_id))
+    if memory._meta_exists(db):
+        db.execute("UPDATE OR IGNORE memory_events_v1 SET reader=? WHERE reader=?", (dst_id, src_id))
+        db.execute("DELETE FROM memory_events_v1 WHERE reader=?", (src_id,))
+    db.execute("UPDATE handoffs SET from_role=? WHERE from_role=?", (dst_id, src_id))
+    db.execute("UPDATE handoffs SET to_role=? WHERE to_role=?", (dst_id, src_id))
+    db.execute("UPDATE tasks SET role_id=? WHERE role_id=?", (dst_id,src_id))
+    db.execute("UPDATE executions SET role_id=? WHERE role_id=?", (dst_id,src_id))
     db.execute("UPDATE actions SET role_id=? WHERE role_id=?", (dst_id, src_id))
     for row in db.execute("SELECT session, kind, ability_key FROM growth WHERE role_id=?", (src_id,)).fetchall():
         db.execute("INSERT OR IGNORE INTO growth VALUES(?, ?, ?, ?)",
@@ -202,7 +217,7 @@ def _discover_v1_dirs(project_root: Path) -> list[tuple[str, Path]]:
 
 
 def migrate_v1(ctx: scope.Scope, db) -> dict:
-    """Non-destructively import v1 .billy/skills/24-billys and .billy/hosts/* into unified v2 .billy/."""
+    """Non-destructively import v1 .billy/skills/24-billys and .billy/hosts/* into unified v3 .billy/."""
     if ctx.global_roles:
         return {"migrated": False, "reason": "global_scope_skipped", "imported_roles": 0, "imported_memories": 0}
     sources = _discover_v1_dirs(Path(ctx.project))

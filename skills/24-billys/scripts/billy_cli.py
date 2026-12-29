@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""24 Billys v2 unified dual-mode CLI.
+"""24 Billys v3 unified dual-mode CLI.
 
 Supports BOTH:
 1. Ergonomic CLI subcommands (for humans & modern coding agents):
@@ -7,6 +7,7 @@ Supports BOTH:
 2. Structured JSON-stdin protocol (100% deterministic for hooks & scripts):
      printf '{"occupation":"设计师"}' | python3 billy_cli.py role.ensure
 """
+
 from __future__ import annotations
 
 import argparse
@@ -30,6 +31,8 @@ import sessions
 import skill_cards
 import store
 import workflow
+import tasks
+from version import VERSION
 
 ROLE_OPS = {
     "role.list": roles.listing,
@@ -56,7 +59,10 @@ def execute(op: str, data: dict, *, cwd: str | None = None, host: str | None = N
         elif op not in ("role.show", "skill.open") or data.get("id") != reader:
             raise scope.Error("not_authorized")
 
+    data = dict(data)
     if op == "scope.enable":
+        root = Path(data.get("root", cwd or str(Path.cwd())))
+        existing = any((root / ".billy" / name).exists() for name in ("config.json", "billy.db", "roles"))
         ctx = scope.enable(
             mode=data.get("mode", "project"),
             root=data.get("root", cwd or str(Path.cwd())),
@@ -66,21 +72,94 @@ def execute(op: str, data: dict, *, cwd: str | None = None, host: str | None = N
             lang=data.get("lang"),
         )
     else:
-        ctx = scope.resolve(cwd=cwd, host=host)
+        try:
+            ctx = scope.resolve(cwd=cwd, host=host)
+        except scope.Error as exc:
+            if op == "doctor" and str(exc) == "scope_disabled":
+                import diagnostics
 
-    catalog = {"skill.search": role_skills.search, "skill.acquire": role_skills.acquire, "skill.scan": role_skills.scan}
+                return diagnostics.inspect(host=host)
+            raise
+
+    catalog = {
+        "skill.search": role_skills.search,
+        "skill.acquire": role_skills.acquire,
+        "skill.scan": role_skills.scan,
+    }
     if op in catalog:
         with scope.locked(skill_cards.directory(ctx)):
             return catalog[op](ctx, **data)
 
     with scope.locked(ctx.directory):
+        if op == "doctor":
+            import diagnostics
+
+            return diagnostics.inspect(ctx)
+        if op in ("db.backup", "db.restore", "db.preflight"):
+            return {"db.backup": store.backup, "db.restore": store.restore, "db.preflight": store.preflight}[
+                op
+            ](ctx, **data)
         scope.materialize(ctx)
         roles.master(ctx)
-        with store.database(ctx.directory) as db:
+        with store.database(ctx.directory, project=ctx.project) as db:
             lifecycle.recover(ctx, db)
+            if host and op in ("session.show", "session.skip", "session.list"):
+                data.setdefault("host", host)
+            origin = data.get("source_host") or data.get("host") or ctx.host
+            sid = (
+                data.get("sid")
+                or data.get("source_sid")
+                or data.get("origin_sid")
+                or scope.detect_sid(origin)
+            )
+            turn = data.get("turn") or os.environ.get("BILLY_TURN", "")
+            if op in (
+                "role.ensure",
+                "role.learn",
+                "role.reflect",
+                "role.edit",
+                "role.personality",
+                "role.import",
+                "memory.correct",
+                "memory.adopt",
+                "memory.promote",
+                "memory.consolidate",
+                "memory.put",
+                "handoff.create",
+                "task.update",
+                "task.create",
+                "workflow.abort",
+                "skill.draft",
+                "skill.promote",
+            ) and workflow.skipped(ctx, db, sid, origin, turn):
+                return {"skipped": True, "applied": False}
+            if op == "project.scan" and data.get("apply") and workflow.skipped(ctx, db, sid, origin, turn):
+                return {"skipped": True, "applied": False}
+            if op in ("workflow.finish", "workflow.brief", "workflow.abort"):
+                data.setdefault("turn", turn)
+                if not data["turn"]:
+                    data["turn"] = turn
+            if op in ("memory.put", "handoff.create"):
+                data.pop("turn", None)
+            if op == "handoff.create":
+                data["source_sid"] = sessions.attach(ctx, db, sid=data.get("source_sid", ""), host=origin)
+            if op in ("role.learn", "role.ensure"):
+                data.pop("turn", None)
+            if op == "task.create":
+                data["sid"] = sessions.attach(ctx, db, sid=data.get("sid", ""), host=origin)
+            if op in tasks.COMMANDS:
+                result = tasks.COMMANDS[op](ctx, db, **data)
+                if op == "workflow.resume":
+                    result["lang"] = scope.load_config(ctx)["lang"]
+                return result
             if op == "scope.enable":
                 mig = lifecycle.migrate_v1(ctx, db) if data.get("migrate_v1", True) else {"migrated": False}
+                import project_scan
+
+                onboarding = project_scan.onboard(ctx, db, existing=existing)
                 return {
+                    "project_id": store.project_id(ctx, db),
+                    "onboarding": onboarding,
                     "billy_dir": str(ctx.directory),
                     "skill_dir": str(ctx.directory),
                     "project": ctx.project,
@@ -92,9 +171,10 @@ def execute(op: str, data: dict, *, cwd: str | None = None, host: str | None = N
             if op == "scope.config":
                 return {"config": scope.save_config(ctx, data) if data else scope.load_config(ctx)}
             if op == "status":
-                observed = db.execute("SELECT 1 FROM settings WHERE key=?", ("events:" + ctx.project,)).fetchone()
+                observed = db.execute(
+                    "SELECT 1 FROM settings WHERE key=?", ("events:" + ctx.project,)
+                ).fetchone()
                 role_info = roles.listing(ctx)
-                pending_h = handoffs.listing(ctx, db, status="pending", limit=50)["handoffs"]
                 mem_count = db.execute(
                     "SELECT count(*) FROM memories WHERE project=? AND status='active'",
                     (ctx.project,),
@@ -111,7 +191,12 @@ def execute(op: str, data: dict, *, cwd: str | None = None, host: str | None = N
                     "active_roles": role_info["active_count"],
                     "dormant_roles": role_info["dormant_count"],
                     "active_memories": mem_count,
-                    "pending_handoffs": len(pending_h),
+                    "pending_handoffs": db.execute(
+                        "SELECT count(*) FROM handoffs WHERE project=? AND status IN ('pending','accepted')",
+                        (ctx.project,),
+                    ).fetchone()[0],
+                    "project_id": store.project_id(ctx, db),
+                    "version": VERSION,
                     "skill_drafts": len(role_skills.list_drafts(ctx)["drafts"]),
                 }
             if op == "project.scan":
@@ -119,7 +204,13 @@ def execute(op: str, data: dict, *, cwd: str | None = None, host: str | None = N
 
                 return project_scan.scan_project(ctx, db, **data)
             if op in workflow.COMMANDS:
-                return workflow.COMMANDS[op](ctx, db, **data)
+                result = workflow.COMMANDS[op](ctx, db, **data)
+                if op in ("workflow.route", "workflow.abort"):
+                    result["lang"] = scope.load_config(ctx)["lang"]
+                if op == "workflow.finish" and result.get("abilities_learned"):
+                    db.commit()
+                    lifecycle.recover(ctx, db)
+                return result
             if op in handoffs.COMMANDS:
                 return handoffs.COMMANDS[op](ctx, db, **data)
             if op in codex_history.COMMANDS:
@@ -141,70 +232,118 @@ def execute(op: str, data: dict, *, cwd: str | None = None, host: str | None = N
 
 def _format_human(op: str, result: dict) -> str:
     """Compact human/LLM-friendly Markdown formatting when --json is not requested."""
-    if op == "project.scan":
-        is_zh = result.get("lang") in ("zh-CN", "zh-TW")
-        stack_txt = ", ".join(result["stack"]) if result["stack"] else ("未识别特定框架" if is_zh else "General / early-stage")
+    from cli_text import labels
+
+    cfg = result.get("config", {})
+    tr = labels(result.get("lang") or cfg.get("lang"), result.get("role_name", "") or result.get("task", ""))
+    if result.get("skipped") and op != "session.skip":
+        return "Skipped"
+    if op == "scope.enable":
+        return f"24 Billys {VERSION} · {result['project']}\n" + _format_human(
+            "project.scan", result["onboarding"]
+        )
+    if op == "doctor":
         lines = [
-            f"### {'项目扫描报告' if is_zh else 'Project Scan Report'} ({result['files_scanned']} {'个文件' if is_zh else 'files'})",
-            f"- {'技术栈' if is_zh else 'Stack'}: {stack_txt}",
-            f"- {'目录' if is_zh else 'Top dirs'}: {', '.join(result['top_dirs'][:8]) or '.'}",
-            "",
-            f"#### {'建议角色团队' if is_zh else 'Proposed Specialist Team'}",
+            f"24 Billys {VERSION} · {tr['runtime']} · {result['runtime']}",
+            f"Python {result['python']} · SQLite {result['sqlite']} · {result['search_mode']}",
+            f"{tr['project']} · {result['project'] or '—'} · {result['host']} · SID {result['sid_detected']} · Hooks {result['hooks']}",
         ]
+        lines.extend(f"- {k} · {v}" for k, v in result["entries"].items())
+        for k in ("cli", "check_versions", "database", "attention", "pending_card_writes"):
+            if result.get(k):
+                lines.append(f"{k} · " + json.dumps(result[k], ensure_ascii=False))
+        return "\n".join(lines)
+    if op == "workflow.resume":
+        lines = [f"24 Billys · {tr['tasks']} {result['total']}"]
+        for entries in result["groups"].values():
+            for item in entries[:5]:
+                lines.append(
+                    f"- [{item['status']} · {item['activity']}] {item['role_name']} · {item['title']} ({item['id']})"
+                )
+                for detail in [
+                    item["criteria"],
+                    item["outcome"],
+                    *item["decisions"],
+                    *item["deliverables"],
+                    *item["remaining"],
+                    item["next_action"],
+                ]:
+                    if detail:
+                        lines.append("  " + detail)
+        for h in result["handoffs"][:5]:
+            lines.append(
+                f"- #{h['id']} → {h['to_role']} · {h['task_title']} · {h['next_action'] or h['summary']}"
+            )
+        if result["total"] > sum(min(5, len(x)) for x in result["groups"].values()):
+            lines.append("… billy task list --limit 100 --offset 0")
+        return "\n".join(lines)
+    if op == "project.scan":
+        lines = [
+            f"### {tr['scan']} · {result['mode']} · {result['files_scanned']}",
+            f"- {tr['stack']} · {', '.join(result['stack']) or '—'} · {result['consensus']['state']}",
+            f"- {tr['history']} · {len(result['history']['sessions'])} · billy scan --json",
+        ]
+        if result["truncated"]:
+            lines.append("⚠ truncated")
+        if result["proposals"]:
+            lines.append("#### " + tr["team"])
         for p in result["proposals"]:
             ev = ", ".join(p["evidence"][:3])
-            mark = (" [已存在]" if is_zh else " [exists]") if p["already_exists"] else ""
-            lines.append(f"- **{p['occupation']}**{mark} (`{ev}`) — {p['scope_do']}")
-        lines.append("")
-        lines.append(f"- {'团队共享记忆' if is_zh else 'Shared memory'}: {result['proposed_memory']}")
+            lines.append(f"- **{p['occupation']}** [{p['action']}] (`{ev}`) — {p['scope_do']}")
+        if result["proposed_memory"]:
+            lines.append(f"- {tr['shared']} · {result['proposed_memory']}")
+        for key, entries in (
+            ("untrusted_excerpts", result["review"]["untrusted_excerpts"]),
+            ("previews", result["history"]["previews"]),
+            ("imported", result["history"]["imported"]),
+        ):
+            if entries:
+                lines.append(key + " · " + json.dumps(entries, ensure_ascii=False))
         if result["applied"]:
-            created_names = ", ".join(r["name"] for r in result["created_roles"]) or ("无新增" if is_zh else "none")
-            lines.append(f"- {'已创建角色' if is_zh else 'Created roles'}: {created_names}")
-            if result["skipped_existing"]:
-                lines.append(f"- {'已跳过已有角色' if is_zh else 'Skipped existing'}: {', '.join(result['skipped_existing'])}")
-        else:
             lines.append(
-                "确认后执行 `billy scan --apply` 一键建队（或 `--only \"角色1,角色2\"` 指定部分角色）。"
-                if is_zh
-                else "Run `billy scan --apply` to create this team (or `--only \"Role1,Role2\"` to pick a subset)."
+                f"- {tr['team']} + " + (", ".join(r["name"] for r in result["created_roles"]) or "0")
             )
+        elif result["mode"] != "empty":
+            lines.append("→ `billy scan --apply` · `--only`")
         return "\n".join(lines)
     if op == "workflow.brief":
         return result["brief_markdown"].rstrip()
     if op == "workflow.abort":
-        reason_txt = f"（原因：{result['reason']}）" if result.get("reason") else ""
-        return f"已撤灯：**{result['role_name']}** (`{result['role_id']}`){reason_txt}"
+        return f"{tr['stopped']} · {result['role_name']} ({result['role_id']}) · {result.get('reason', '')}"
     if op == "workflow.dashboard":
-        extra = []
-        if result.get("markdown_path"):
-            extra.append(f"Markdown 已导出: {result['markdown_path']}")
-        if result.get("html_path"):
-            extra.append(f"HTML 看板已导出: {result['html_path']}")
-        return result["markdown"].rstrip() + ("\n\n" + "\n".join(extra) if extra else "")
+        return "\n".join(
+            [result["markdown"].rstrip()]
+            + [result[k] for k in ("markdown_path", "html_path") if result.get(k)]
+        )
     if op == "workflow.route":
         rec = result["recommendation"]
         lines = [
-            f"### 路由建议：{rec['decision']} ({result['split_mode']} 模式)",
-            f"- 理由：{rec['reason']}",
+            f"### {tr['route']} · {rec['decision']} · {rec['role_name']} ({rec['role_id']})",
+            rec["reason"],
         ]
-        if rec.get("role_name"):
-            lines.append(f"- 推荐角色：**{rec['role_name']}** (`{rec['role_id']}`)")
-        if rec.get("occupation"):
-            lines.append(f"- 建议分裂职业：**{rec['occupation']}**")
-        lines.append("- 活跃角色：" + ", ".join(
-            f"{c['name']}(分:{c['score']})" for c in result["candidates"]
-        ))
-        if result["pending_handoffs"]:
-            lines.append("- 待处理交接：" + " | ".join(
-                f"#{h['id']} {h['from']}→{h['to']}:{h['title']}" for h in result["pending_handoffs"]
-            ))
+        for key in (
+            "mode",
+            "confidence",
+            "occupation",
+            "task_id",
+            "context_id",
+            "related_id",
+            "files",
+            "subtasks",
+        ):
+            if rec.get(key):
+                lines.append(f"- {key} · {rec[key]}")
+        for alt in result.get("related_tasks", []):
+            lines.append(f"- {alt['title']} · {alt['id']}")
+        for h in result["pending_handoffs"]:
+            lines.append(f"- #{h['id']} {h['from']} → {h['to']} · {h['title']}")
         return "\n".join(lines)
     if op == "status":
         return (
-            f"24 Billys v2 | 项目: {result['project']} | 宿主: {result['host']}\n"
-            f"数据目录: {result['billy_dir']} | 检索: {result['search_mode']} | 分裂模式: {result['config']['split_mode']}\n"
-            f"活跃角色: {result['active_roles']} | 休眠角色: {result['dormant_roles']} | "
-            f"有效记忆: {result['active_memories']} | 待办交接: {result['pending_handoffs']} | 技能草稿: {result['skill_drafts']}"
+            f"24 Billys {VERSION} · {result['project']} · {result['host']}\n"
+            f"{result['billy_dir']} | {tr['search']} · {result['search_mode']} | {cfg['split_mode']}\n"
+            f"{tr['roles']} {result['active_roles']} | {tr['asleep']} {result['dormant_roles']} | "
+            f"{tr['memories']} {result['active_memories']} | {tr['inbox']} {result['pending_handoffs']} | {tr['drafts']} {result['skill_drafts']}"
         )
     if op == "role.list":
         lines = [f"活跃角色: {result['active_count']} | 休眠角色: {result['dormant_count']}"]
@@ -216,20 +355,64 @@ def _format_human(op: str, result: dict) -> str:
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="billy", description="24 Billys v2 — 项目级多角色、记忆交接与技能管理引擎")
+    p = argparse.ArgumentParser(
+        prog="billy", description="24 Billys v3 — 项目级多角色、记忆交接与技能管理引擎"
+    )
+    p.add_argument("--version", action="version", version="24 Billys " + VERSION)
     p.add_argument("--project", default=None, help="项目根目录（默认自动向上查找）")
     p.add_argument("--host", default=None, help="宿主名称标记（如 antigravity/claude-code/codex/trae/cli）")
     p.add_argument("--json", dest="as_json", action="store_true", help="强制输出原始 JSON")
     sub = p.add_subparsers(dest="cmd")
 
     # init / status / config / migrate-v1
-    sp = sub.add_parser("init", help="在当前项目初始化 24 Billys v2")
+    sp = sub.add_parser("init", help="在当前项目初始化 24 Billys v3")
     sp.add_argument("--mode", choices=("project", "global"), default="project")
     sp.add_argument("--split-mode", choices=("ask", "auto"), default=None)
     sp.add_argument("--style", choices=("pragmatic", "balanced", "immersive"), default=None)
     sp.add_argument("--lang", default=None, help="语言偏好 (auto|en|zh-CN|zh-TW|ja|ko|es|tr|ru|vi)")
     sp.add_argument("--no-migrate", action="store_true")
 
+    sub.add_parser("doctor", help="Inspect runtime, version, hooks and database without migrating")
+    for action in ("preflight", "backup", "restore"):
+        sp = sub.add_parser(action)
+        if action == "restore":
+            sp.add_argument("path")
+    sp = sub.add_parser("resume", help="Review work without re-running tasks")
+    sp.add_argument("--role")
+    sp.add_argument("--task", dest="task_id")
+    sp.add_argument("--context-id")
+
+    def creation_flags(parser):
+        parser.add_argument("--parent-id")
+        parser.add_argument("--related-id")
+        parser.add_argument("--context-id")
+        parser.add_argument("--depends-on", action="append", dest="dependencies", default=[])
+        parser.add_argument("--criteria", default="")
+        parser.add_argument("--require-check", action="store_true")
+        parser.add_argument("--require-review", action="store_true")
+        parser.add_argument("--route-reason", default="")
+        parser.add_argument("--kind", choices=("work", "change", "correction", "redo"), default="work")
+
+    subtask = sub.add_parser("task").add_subparsers(dest="subcmd", required=True)
+    sp = subtask.add_parser("create")
+    sp.add_argument("role")
+    sp.add_argument("title")
+    creation_flags(sp)
+    sp = subtask.add_parser("list")
+    sp.add_argument("--role")
+    sp.add_argument("--limit", type=int, default=100)
+    sp.add_argument("--offset", type=int, default=0)
+    sp.add_argument("--context-id")
+    subtask.add_parser("show").add_argument("task_id")
+    sp = subtask.add_parser("update")
+    sp.add_argument("task_id")
+    sp.add_argument("--role")
+    sp.add_argument("--criteria")
+    sp.add_argument("--feedback", choices=tasks.FEEDBACK)
+    sp.add_argument("--approve", action="store_true")
+    sp.add_argument("--archived", action=argparse.BooleanOptionalAction, default=None)
+    sp.add_argument("--status", choices=("paused", "cancelled"))
+    sp.add_argument("--reason", default="")
     sub.add_parser("status", help="查看当前项目比利状态")
 
     sp = sub.add_parser("config", help="查看或修改项目配置")
@@ -238,25 +421,51 @@ def _build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--lang", default=None, help="语言偏好 (auto|en|zh-CN|zh-TW|ja|ko|es|tr|ru|vi)")
     sp.add_argument("--budget", type=int, default=None)
     sp.add_argument("--max-roles", type=int, default=None)
-    sp.add_argument("--spotlight-timeout", type=int, default=None, help="聚光灯超时自动撤灯分钟数（默认 30，0 关闭）")
+    sp.add_argument(
+        "--spotlight-timeout", type=int, default=None, help="聚光灯超时自动撤灯分钟数（默认 30，0 关闭）"
+    )
 
     sub.add_parser("migrate-v1", help="将旧版 v1 数据无损迁移到当前项目统一库")
 
     # Project scan (zero-LLM-cost static analysis & specialist team proposal)
     sp = sub.add_parser("scan", help="项目扫描：零 Token 扫描技术栈并提议专属角色团队（加 --apply 确认建队）")
     sp.add_argument("--apply", action="store_true", help="按扫描提案一键创建角色并写入项目技术栈共享记忆")
-    sp.add_argument("--only", action="append", default=None, help="仅创建指定角色名（支持逗号分隔或重复传参）")
-    sp.add_argument("--max", dest="max_roles", type=int, default=4, help="最多提议的角色数量（默认 4，上限 8）")
+    sp.add_argument(
+        "--only", action="append", default=None, help="仅创建指定角色名（支持逗号分隔或重复传参）"
+    )
+    sp.add_argument(
+        "--max", dest="max_roles", type=int, default=4, help="最多提议的角色数量（默认 4，上限 8）"
+    )
+
+    sp.add_argument("--history-host")
+    sp.add_argument("--history-sid", action="append", dest="history_sids", default=[])
+    sp.add_argument("--consent", action="store_true")
+    sp.add_argument("--import-summary", action="append", dest="import_summaries", default=[])
+    sp.add_argument("--review-budget", type=int, default=0)
 
     # Core 3-step workflow: route / brief / finish
     sp = sub.add_parser("route", help="零成本分析任务并给出唤醒/分裂建议")
     sp.add_argument("--task", "-t", required=True, help="用户任务描述")
+
+    sp.add_argument("--role")
+    sp.add_argument("--task-id")
+    sp.add_argument("--context-id")
+    sp.add_argument("--file", dest="files", action="append", default=[])
+    sp.add_argument("--sid", default="")
+    sp.add_argument("--resumable", action="store_true")
 
     sp = sub.add_parser("brief", help="为指定角色组装控预算、干净隔离的 Subagent 开工简报")
     sp.add_argument("role", help="角色名或角色 ID")
     sp.add_argument("--task", "-t", required=True, help="本次具体任务")
     sp.add_argument("--handoff", type=int, default=None, help="指定承接的交接单 ID")
     sp.add_argument("--budget", type=int, default=None, help="软 Token 预算")
+
+    sp.add_argument("--sid", default="")
+    sp.add_argument("--parent-sid", default="")
+    sp.add_argument("--turn", default="")
+    sp.add_argument("--task-id")
+    sp.add_argument("--mode", choices=("light", "isolated", "direct", "continue"), default="isolated")
+    creation_flags(sp)
 
     sp = sub.add_parser("finish", help="角色退场一键收尾：写交接单、提炼总结记忆、记录来源对话 ID")
     sp.add_argument("role", help="角色名或角色 ID")
@@ -274,17 +483,34 @@ def _build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--sid", default="", help="宿主 Agent 对话 ID（溯源指针）")
     sp.add_argument("--turn", default="", help="宿主轮次 ID（可选）")
 
+    sp.add_argument("--execution-id")
+    sp.add_argument("--task-id")
+    sp.add_argument("--related-id")
+    sp.add_argument("--context-id")
+    sp.add_argument("--parent-sid", default="")
+    sp.add_argument("--verification", choices=tasks.CHECKS, default="unverified")
+    sp.add_argument("--evidence", default="")
+    sp.add_argument("--remaining", action="append", default=[])
+    sp.add_argument(
+        "--status", choices=("delivered", "paused", "blocked", "failed", "cancelled"), default="delivered"
+    )
     sp = sub.add_parser("abort", help="撤灯/取消未完成的并行在岗任务（异常断流兜底）")
     sp.add_argument("role", help="角色名或角色 ID")
     sp.add_argument("--reason", "-r", default="", help="撤灯原因（可选）")
 
+    sp.add_argument("--execution-id")
+    sp.add_argument("--task-id")
+    sp.add_argument("--sid", default="")
+    sp.add_argument("--turn", default="")
     # dashboard
     sp = sub.add_parser("dashboard", help="生成项目比利团队可视化看板（Markdown / HTML）")
     sp.add_argument("--out-md", default=None, help="导出 Markdown 路径")
     sp.add_argument("--out-html", default=None, help="导出独立 HTML 看板路径")
 
     # ui (live Spotlight visualizer — single-port multi-project Hub)
-    sp = sub.add_parser("ui", help="启动零依赖「聚光灯（The Spot）」单端口多项目实时看板（默认 9871/<项目名>）")
+    sp = sub.add_parser(
+        "ui", help="启动零依赖「聚光灯（The Spot）」单端口多项目实时看板（默认 9871/<项目名>）"
+    )
     sp.add_argument("--port", type=int, default=None, help="本地监听端口（默认 9871，多项目复用同一端口）")
     sp.add_argument("--host-addr", default="127.0.0.1", help="监听地址（默认 127.0.0.1）")
     sp.add_argument("--demo", action="store_true", help="启动隔离的跨宿主交互演练沙箱（不污染当前项目）")
@@ -309,7 +535,10 @@ def _build_parser() -> argparse.ArgumentParser:
     s.add_argument("--ability", action="append", default=[])
     s.add_argument("--trigger", action="append", default=None)
     s.add_argument("--model-hint", choices=("inherit", "fast", "strong"), default="inherit")
-    s.add_argument("--avatar", default="", help="可选像素形象代号或部件组合，如 designer 或 beret+glasses+quill")
+    s.add_argument(
+        "--avatar", default="", help="可选像素形象代号或部件组合，如 designer 或 beret+glasses+quill"
+    )
+    s.add_argument("--turn")
     s.add_argument("--origin-sid", default=None)
 
     s = psub.add_parser("edit", help="调教角色背景、边界或触发词")
@@ -332,6 +561,7 @@ def _build_parser() -> argparse.ArgumentParser:
     s = psub.add_parser("learn", help="给角色追加通用能力方法")
     s.add_argument("role")
     s.add_argument("ability")
+    s.add_argument("--turn")
     s.add_argument("--sid", default=None)
 
     s = psub.add_parser("sleep", help="休眠角色（不删记忆，暂停自动路由）")
@@ -354,6 +584,8 @@ def _build_parser() -> argparse.ArgumentParser:
     s = psub.add_parser("export", help="将成熟角色与可携带偏好记忆导出到全局库")
     s.add_argument("role")
     s.add_argument("--dest", default=None)
+    s.add_argument("--preview", action="store_true")
+    s.add_argument("--include-memory", dest="include_memories", action="append")
 
     s = psub.add_parser("import", help="从全局库或文件导入成熟角色到当前项目")
     s.add_argument("source", help="角色名或 JSON 路径")
@@ -375,12 +607,32 @@ def _build_parser() -> argparse.ArgumentParser:
     s.add_argument("--sid", default="")
     s.add_argument("--supersedes", default=None)
 
+    s.add_argument("--scope", choices=("user", "project", "role", "task"))
+    s.add_argument("--task-id")
+    s.add_argument("--expires-at")
+    s.add_argument("--turn")
+    s = msub.add_parser("explain")
+    s.add_argument("reader")
+    s.add_argument("--id")
+    s.add_argument("--query", default="")
+    s.add_argument("--task-id")
+    s = msub.add_parser("correct")
+    s.add_argument("id")
+    s.add_argument("conclusion")
+    s = msub.add_parser("freeze")
+    s.add_argument("id")
+    s.add_argument("--unfreeze", action="store_false", dest="frozen")
+    s = msub.add_parser("adopt")
+    s.add_argument("id")
+    s.add_argument("--task-id", required=True)
+    msub.add_parser("candidates").add_argument("--role")
     s = msub.add_parser("search", help="按角色权限多词检索记忆")
     s.add_argument("reader", help="读者角色名或 ID")
     s.add_argument("query", help="检索关键词（支持多词空格分隔）")
     s.add_argument("--limit", type=int, default=10)
     s.add_argument("--category", default=None)
     s.add_argument("--include-inactive", action="store_true")
+    s.add_argument("--task-id")
 
     s = msub.add_parser("list", help="列出角色可见记忆")
     s.add_argument("reader")
@@ -427,6 +679,7 @@ def _build_parser() -> argparse.ArgumentParser:
     s.add_argument("--next-action", default="")
     s.add_argument("--sid", default="")
 
+    s.add_argument("--turn")
     for act in ("accept", "done", "cancel"):
         s = hsub.add_parser(act, help=f"标记交接单为 {act}")
         s.add_argument("id", type=int)
@@ -470,6 +723,10 @@ def _build_parser() -> argparse.ArgumentParser:
     # session
     se = sub.add_parser("session", help="会话溯源与跳过回滚")
     sesub = se.add_subparsers(dest="subcmd", required=True)
+    s = sesub.add_parser("list")
+    s.add_argument("--query", default="")
+    s.add_argument("--limit", type=int, default=50)
+    s.add_argument("--offset", type=int, default=0)
     s = sesub.add_parser("skip", help="跳过并回滚当前轮次（用户说“这段别记”）")
     s.add_argument("sid")
     s.add_argument("turn")
@@ -483,6 +740,24 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def _dispatch_cli(args: argparse.Namespace) -> tuple[str, dict]:
     cmd = args.cmd
+
+    def options():
+        return {
+            k: v
+            for k, v in vars(args).items()
+            if k not in ("cmd", "subcmd", "project", "as_json", "host") and v is not None
+        }
+
+    if cmd == "doctor":
+        return cmd, {}
+    if cmd in ("preflight", "backup", "restore"):
+        return "db." + cmd, options()
+    if cmd == "task":
+        return "task." + args.subcmd, options()
+    if cmd == "resume":
+        return "workflow.resume", options()
+    if cmd == "session" and args.subcmd == "list":
+        return "session.list", options()
     if cmd == "init":
         data = {"mode": args.mode, "root": args.project or str(Path.cwd()), "migrate_v1": not args.no_migrate}
         if args.split_mode:
@@ -516,25 +791,49 @@ def _dispatch_cli(args: argparse.Namespace) -> tuple[str, dict]:
             "apply": args.apply,
             "only": args.only,
             "max_roles": args.max_roles,
+            "history_host": args.history_host,
+            "history_sids": args.history_sids,
+            "consent": args.consent,
+            "import_summaries": args.import_summaries,
+            "review_budget": args.review_budget,
         }
     if cmd == "route":
-        return "workflow.route", {"task": args.task}
+        return "workflow.route", options()
     if cmd == "brief":
-        return "workflow.brief", {
-            "role": args.role, "task": args.task,
-            "handoff_id": args.handoff, "budget_tokens": args.budget,
-        }
+        params = options()
+        params["handoff_id"] = params.pop("handoff", None)
+        params["budget_tokens"] = params.pop("budget", None)
+        if args.task_id and params.get("kind") == "work":
+            params.pop("kind")
+        return "workflow.brief", params
     if cmd == "finish":
         return "workflow.finish", {
-            "role": args.role, "task": args.task, "outcome": args.outcome,
-            "to_role": args.to, "deliverables": args.deliverable,
-            "decisions_summary": args.decision, "risks": args.risk,
-            "next_action": args.next_action, "remember": args.remember,
-            "remember_shared": args.remember_shared, "abilities_learned": args.learn,
-            "complete_handoff_id": args.complete_handoff, "sid": args.sid, "turn": args.turn,
+            "role": args.role,
+            "task": args.task,
+            "outcome": args.outcome,
+            "to_role": args.to,
+            "deliverables": args.deliverable,
+            "decisions_summary": args.decision,
+            "risks": args.risk,
+            "next_action": args.next_action,
+            "remember": args.remember,
+            "remember_shared": args.remember_shared,
+            "abilities_learned": args.learn,
+            "execution_id": args.execution_id,
+            "task_id": args.task_id,
+            "related_id": args.related_id,
+            "context_id": args.context_id,
+            "parent_sid": args.parent_sid,
+            "status": args.status,
+            "verification": args.verification,
+            "evidence": args.evidence,
+            "remaining": args.remaining,
+            "complete_handoff_id": args.complete_handoff,
+            "sid": args.sid,
+            "turn": args.turn,
         }
     if cmd == "abort":
-        return "workflow.abort", {"role": args.role, "reason": args.reason}
+        return "workflow.abort", options()
     if cmd == "dashboard":
         return "workflow.dashboard", {"out_md": args.out_md, "out_html": args.out_html}
     if cmd == "persona":
@@ -545,17 +844,26 @@ def _dispatch_cli(args: argparse.Namespace) -> tuple[str, dict]:
             return "role.show", {"id": args.role}
         if sc == "create":
             return "role.ensure", {
-                "occupation": args.occupation, "background": args.background,
-                "personality": args.personality, "scope_do": args.scope_do,
-                "scope_dont": args.scope_dont, "abilities": args.ability,
-                "triggers": args.trigger, "model_hint": args.model_hint,
-                "avatar": args.avatar, "origin_sid": args.origin_sid,
+                "occupation": args.occupation,
+                "background": args.background,
+                "personality": args.personality,
+                "scope_do": args.scope_do,
+                "scope_dont": args.scope_dont,
+                "abilities": args.ability,
+                "triggers": args.trigger,
+                "model_hint": args.model_hint,
+                "avatar": args.avatar,
+                "origin_sid": args.origin_sid,
+                "turn": args.turn,
             }
         if sc == "edit":
             return "role.edit", {
-                "id": args.role, "background": args.background,
-                "scope_do": args.scope_do, "scope_dont": args.scope_dont,
-                "triggers": args.trigger, "model_hint": args.model_hint,
+                "id": args.role,
+                "background": args.background,
+                "scope_do": args.scope_do,
+                "scope_dont": args.scope_dont,
+                "triggers": args.trigger,
+                "model_hint": args.model_hint,
                 "avatar": args.avatar,
             }
         if sc == "personality":
@@ -563,7 +871,12 @@ def _dispatch_cli(args: argparse.Namespace) -> tuple[str, dict]:
         if sc == "rename":
             return "role.rename", {"id": args.role, "name": args.new_name}
         if sc == "learn":
-            return "role.learn", {"id": args.role, "ability": args.ability, "sid": args.sid}
+            return "role.learn", {
+                "id": args.role,
+                "ability": args.ability,
+                "sid": args.sid,
+                "turn": args.turn,
+            }
         if sc == "sleep":
             return "role.state", {"id": args.role, "status": "dormant"}
         if sc == "wake":
@@ -575,25 +888,47 @@ def _dispatch_cli(args: argparse.Namespace) -> tuple[str, dict]:
         if sc == "delete":
             return "role.delete", {"id": args.role, "keep_shared": args.keep_shared}
         if sc == "export":
-            return "role.export", {"id": args.role, "dest": args.dest}
+            return "role.export", {
+                "id": args.role,
+                "dest": args.dest,
+                "preview": args.preview,
+                "include_memories": args.include_memories,
+            }
         if sc == "import":
             return "role.import", {"source": args.source, "occupation": args.occupation}
     if cmd == "memory":
         sc = args.subcmd
+        if sc in ("explain", "correct", "freeze", "adopt", "candidates"):
+            return "memory." + sc, options()
         if sc == "add":
             return "memory.put", {
-                "owner": args.owner, "conclusion": args.conclusion, "conditions": args.conditions,
-                "tags": args.tag, "visibility": args.visibility, "category": args.category,
-                "portability": args.portability, "importance": args.importance,
-                "source_sid": args.sid, "supersedes": args.supersedes,
+                "owner": args.owner,
+                "conclusion": args.conclusion,
+                "conditions": args.conditions,
+                "tags": args.tag,
+                "visibility": args.visibility,
+                "category": args.category,
+                "portability": args.portability,
+                "importance": args.importance,
+                "source_sid": args.sid,
+                "supersedes": args.supersedes,
+                **{k: v for k, v in options().items() if k in ("task_id", "scope", "expires_at", "turn")},
             }
         if sc == "search":
             return "memory.search", {
-                "reader": args.reader, "query": args.query, "limit": args.limit,
-                "category": args.category, "include_inactive": args.include_inactive,
+                "reader": args.reader,
+                "query": args.query,
+                "limit": args.limit,
+                "category": args.category,
+                "include_inactive": args.include_inactive,
+                "task_id": args.task_id,
             }
         if sc == "list":
-            return "memory.list", {"reader": args.reader, "scope_filter": args.scope_filter, "limit": args.limit}
+            return "memory.list", {
+                "reader": args.reader,
+                "scope_filter": args.scope_filter,
+                "limit": args.limit,
+            }
         if sc == "share":
             return "memory.share", {"id": args.id, "readers": args.readers}
         if sc == "supersede":
@@ -602,20 +937,33 @@ def _dispatch_cli(args: argparse.Namespace) -> tuple[str, dict]:
             return "memory.forget", {"id": args.id}
         if sc == "consolidate":
             return "memory.consolidate", {
-                "owner": args.owner, "replace_ids": args.replace or None,
-                "summary_conclusion": args.summary, "importance": args.importance,
+                "owner": args.owner,
+                "replace_ids": args.replace or None,
+                "summary_conclusion": args.summary,
+                "importance": args.importance,
             }
     if cmd == "handoff":
         sc = args.subcmd
         if sc == "list":
-            return "handoff.list", {"to_role": args.to_role, "from_role": args.from_role, "status": args.status}
+            return "handoff.list", {
+                "to_role": args.to_role,
+                "from_role": args.from_role,
+                "status": args.status,
+            }
         if sc == "show":
             return "handoff.show", {"id": args.id}
         if sc == "create":
             return "handoff.create", {
-                "from_role": args.from_role, "to_role": args.to_role, "task_title": args.task,
-                "summary": args.summary, "deliverables": args.deliverable, "decisions": args.decision,
-                "risks": args.risk, "next_action": args.next_action, "source_sid": args.sid,
+                "from_role": args.from_role,
+                "to_role": args.to_role,
+                "task_title": args.task,
+                "summary": args.summary,
+                "deliverables": args.deliverable,
+                "decisions": args.decision,
+                "risks": args.risk,
+                "next_action": args.next_action,
+                "source_sid": args.sid,
+                "turn": args.turn,
             }
         return f"handoff.{sc}", {"id": args.id}
     if cmd == "skill":
@@ -633,8 +981,11 @@ def _dispatch_cli(args: argparse.Namespace) -> tuple[str, dict]:
         if sc == "draft":
             body = args.body if args.body is not None else sys.stdin.read()
             return "skill.draft", {
-                "slug": args.slug, "description": args.description, "body": body,
-                "created_by": args.created_by, "role_bind_hint": args.bind_hint,
+                "slug": args.slug,
+                "description": args.description,
+                "body": body,
+                "created_by": args.created_by,
+                "role_bind_hint": args.bind_hint,
             }
         if sc == "drafts":
             return "skill.drafts", {}
@@ -656,8 +1007,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # Mode 2: Direct JSON-stdin protocol (e.g., `python3 billy_cli.py role.ensure` or piped `status`)
     is_json_op = len(argv) == 1 and (
-        ("." in argv[0] and not argv[0].startswith("-"))
-        or (argv[0] == "status" and not sys.stdin.isatty())
+        ("." in argv[0] and not argv[0].startswith("-")) or (argv[0] == "status" and not sys.stdin.isatty())
     )
     if is_json_op:
         raw = sys.stdin.read()

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Install 24 Billys v2 across all mainstream AI coding agents and standalone CLI using only Python stdlib."""
+"""Install 24 Billys v3 across all mainstream AI coding agents and standalone CLI using only Python stdlib."""
 from __future__ import annotations
 
 import argparse
 import codecs
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -25,6 +26,7 @@ import lifecycle
 import roles
 import scope
 import store
+from version import VERSION
 
 RUNTIME = Path(".billy/runtime")
 MANIFEST = RUNTIME / ".install.json"
@@ -36,18 +38,16 @@ END = "<!-- END 24-billys -->"
 def instructions(host_ids: list[str]) -> str:
     names = " / ".join(adapters.ADAPTERS[h].display_name for h in host_ids)
     return "\n".join([
-        "## 24 Billys · 比利 (v2)",
-        "",
-        f"本段适用于：{names}。本项目共用同一套 `.billy/` 角色团队、记忆库与交接单（跨宿主互通）。",
-        "",
-        "你默认从主人格「比利」接手。请遵循极简三步主循环：",
-        f"1. **路由判断**：轻量杂活直接完成；复杂任务先运行 `python3 {CLI} route --task \"<任务>\"`。",
-        "   - 命中已有角色 → 唤醒该角色；需要新专业领域时，按 `split_mode`（默认先向用户简短提议，确认后再用 `persona create` 填齐 `--background`、`--ability`、`--do`、`--dont`、`--personality`）分裂新角色。",
-        f"2. **聚光灯执行（上下文隔离）**：运行 `python3 {CLI} brief <角色名> --task \"<任务>\"` 获取干净简报。",
-        "   - 若当前宿主支持 Subagent，请把简报派发给**全新 Subagent 窗口**独立执行，避免污染主会话与其他角色。",
-        "   - 角色只能读取自己的私有记忆与共享记忆（读取底层记忆时可加 `BILLY_READER=<角色ID>`）。",
-        f"3. **退场交接与沉淀**：完成后运行 `python3 {CLI} finish <角色名> --task \"...\" --outcome \"...\" [--to <下一角色>] [--remember \"...\"] [--sid \"<真实对话ID>\"]`。",
-        "   - 仅保存精炼总结记忆与真实对话 ID，绝不编造会话 ID；用户说「这段别记」时跳过持久化（有 sid/turn 时调用 `session skip`）。",
+        f"## 24 Billys · 比利 (v{VERSION})",
+        f"{names} 共用本项目的团队。以下命令使用 `python3 {CLI}`。换工具或中断后先看 `resume`。",
+        "短句也检查归属。用 `route --task <目标>` 结合文件、历史和用户点名选择负责人。"
+        "无归属的小改 direct 直接做，分裂新角色遵从 split_mode。",
+        "已有任务用 `brief <角色> --task <目标> --task-id <ID> --mode light` 续做。"
+        "已交付后另用 --related-id。仅在能恢复原上下文时 continue。复杂任务按宿主能力 isolated 派发。",
+        "只读取该角色可见的记忆（BILLY_READER=<角色ID>）。"
+        "按执行 ID 调用 `finish <角色> --execution-id <ID> --task <目标> --outcome <结果>`，报告产物、检查和剩余工作。"
+        "缺必要条件用 --status blocked。沉默不代表满意，不能凭超时结单。",
+        "仅使用真实 host、sid、turn。用户要求不记录时停止新增，已知真实轮次则先 session skip。",
         "",
         "完整行为指引见 `.billy/runtime/skills/24-billys/SKILL.md`，命令速查见 `.billy/runtime/skills/24-billys/references/commands.md`。",
     ])
@@ -56,7 +56,7 @@ def instructions(host_ids: list[str]) -> str:
 def cursor_mdc_rule(host_ids: list[str]) -> bytes:
     content = (
         "---\n"
-        "description: 24 Billys v2 项目级多角色调度、上下文隔离交接与总结性记忆管理\n"
+        "description: 24 Billys v3 项目级多角色调度、上下文隔离交接与总结性记忆管理\n"
         "alwaysApply: true\n"
         "---\n\n"
         + instructions(host_ids)
@@ -154,25 +154,6 @@ def load_manifest(raw: bytes | None) -> tuple[list[str], dict[str, str]]:
     return hosts, files
 
 
-def ignore_private_data(raw: bytes | None) -> bytes:
-    raw = raw or b""
-    newline = b"\r\n" if b"\r\n" in raw else b"\n"
-    entries = (
-        b"billy.db-wal",
-        b"billy.db-shm",
-        b".billy.lock",
-        b"/skill-data/candidates/",
-        b"/skill-data/trials/",
-        b"/hosts/",
-        b"__pycache__/",
-    )
-    existing = set(raw.splitlines())
-    missing = [line for line in entries if line not in existing]
-    if not missing:
-        return raw
-    return raw + (newline if raw and not raw.endswith(b"\n") else b"") + newline.join(missing) + newline
-
-
 def stage_file(path: Path, content: bytes, mode: int) -> Path:
     with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".24-billys-", delete=False) as tmp:
         try:
@@ -235,11 +216,27 @@ def apply_changes(root: Path, changes: dict[Path, tuple[bytes | None, int | None
             path.unlink(missing_ok=True)
 
 
+@contextmanager
+def project_lock(root: Path):
+    if scope.fcntl is not None and hasattr(os, "O_DIRECTORY"):
+        fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            scope.fcntl.flock(fd, scope.fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(fd)
+    else:
+        # Windows cannot lock a directory descriptor. Serialize per user and project.
+        key = digest(os.fsencode(os.path.normcase(root)))
+        with scope.locked(scope.billy_home() / "installer-locks" / key):
+            yield
+
+
 def install_project(
     project: Path,
     selected: list[str],
     *,
-    split_mode: str = "ask",
+    split_mode: str | None = None,
     lang: str | None = None,
     init_db: bool = True,
 ) -> dict:
@@ -252,11 +249,7 @@ def install_project(
         selected = list(adapters.ALL_HOSTS)
 
     # Lock project root directory on POSIX so no file is created inside untrusted paths before validation
-    root_fd = None
-    if scope.fcntl is not None and hasattr(os, "O_DIRECTORY"):
-        root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
-        scope.fcntl.flock(root_fd, scope.fcntl.LOCK_EX)
-    try:
+    with project_lock(root):
         old, mode = snapshot(root, MANIFEST)
         previous_hosts, previous_files = load_manifest(old)
         hosts = [name for name in adapters.ALL_HOSTS if name in previous_hosts or name in selected]
@@ -305,18 +298,16 @@ def install_project(
 
         ignore = Path(".billy/.gitignore")
         before, permissions = snapshot(root, ignore)
-        changes[ignore] = (before, permissions, ignore_private_data(before))
+        changes[ignore] = (before, permissions, scope.ignore_private_data(before))
 
         manifest = {
             "version": 2,
+            "runtime_version": VERSION,
             "agents": hosts,
             "files": {name: digest(content) for name, content in files.items()},
         }
         changes[MANIFEST] = (old, mode, (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf8"))
         apply_changes(root, changes)
-    finally:
-        if root_fd is not None:
-            os.close(root_fd)
 
     migration = None
     if init_db:
@@ -324,7 +315,7 @@ def install_project(
         with scope.locked(ctx.directory):
             scope.materialize(ctx)
             roles.master(ctx)
-            with store.database(ctx.directory) as db:
+            with store.database(ctx.directory, project=ctx.project) as db:
                 migration = lifecycle.migrate_v1(ctx, db)
 
     return {
@@ -372,11 +363,7 @@ def uninstall_project(project: Path, *, purge_data: bool = False) -> dict:
     removed_files: list[str] = []
     cleaned_guides: list[str] = []
 
-    root_fd = None
-    if scope.fcntl is not None and hasattr(os, "O_DIRECTORY"):
-        root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
-        scope.fcntl.flock(root_fd, scope.fcntl.LOCK_EX)
-    try:
+    with project_lock(root):
         guide_paths: set[Path] = {Path("AGENTS.override.md")}
         dedicated_paths: set[Path] = set()
         skill_paths: set[Path] = set()
@@ -429,9 +416,6 @@ def uninstall_project(project: Path, *, purge_data: bool = False) -> dict:
                 reg["projects"] = [p for p in reg["projects"] if p != str(root)]
                 reg["roots"] = [p for p in reg["roots"] if p != str(root)]
                 scope.save_registry(reg)
-    finally:
-        if root_fd is not None:
-            os.close(root_fd)
 
     return {
         "project": str(root),
@@ -461,6 +445,9 @@ def uninstall_global_skills(host_ids: list[str]) -> list[str]:
 
 def uninstall_cli_launcher(bin_dir: Path) -> str | None:
     launcher = bin_dir.expanduser().resolve() / "billy"
+    wrapper = launcher.with_suffix(".cmd")
+    if os.name=="nt" and wrapper.is_file() and wrapper.read_bytes().startswith(b"@rem 24 Billys"):
+        wrapper.unlink()
     if launcher.is_file() and not launcher.is_symlink():
         launcher.unlink()
         return str(launcher)
@@ -516,6 +503,10 @@ def install_cli_launcher(bin_dir: Path) -> str:
         "sys.exit(billy_cli.main())\n"
     )
     scope.atomic(launcher, script)
+    if os.name=="nt":
+        wrapper = launcher.with_suffix(".cmd")
+        scope.atomic(wrapper, '@rem 24 Billys\n@python "%~dp0billy" %*\n')
+        return str(wrapper)
     launcher.chmod(0o755)
     return str(launcher)
 
@@ -528,7 +519,7 @@ def main(argv: list[str] | None = None) -> int:
         "--agents", nargs="+", choices=choices, default=list(adapters.DEFAULT_PROJECT_HOSTS),
         help="要启用的项目宿主（支持 all 或指定宿主，默认覆盖 antigravity/claude-code/codex/opencode/trae/kimi/gemini）",
     )
-    parser.add_argument("--split-mode", choices=("ask", "auto"), default="ask", help="默认角色分裂策略")
+    parser.add_argument("--split-mode", choices=("ask", "auto"), default=None, help="默认角色分裂策略")
     parser.add_argument(
         "--lang", choices=("auto", *i18n.SUPPORTED_LANGS), default=None,
         help="界面与项目默认语言（不传时交互终端会提示选择，非交互自动检测系统语言）",
@@ -601,7 +592,7 @@ def main(argv: list[str] | None = None) -> int:
                 split_mode=args.split_mode,
                 lang=chosen_lang,
             )
-            print(f"24 Billys v2 installed in {res['project']} for {', '.join(res['hosts'])}.")
+            print(f"24 Billys {VERSION} installed in {res['project']} for {', '.join(res['hosts'])}.")
             if res["instructions"]:
                 print("Project instructions: " + ", ".join(res["instructions"]))
             if res["skill_entries"]:

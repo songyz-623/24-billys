@@ -82,7 +82,7 @@ def licenses(raw: bytes) -> str:
 
 def request(url: str, limit: int = LIMIT) -> bytes:
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "24-Billys-v2"})
+        req = urllib.request.Request(url, headers={"User-Agent": "24-Billys-v3"})
         with urllib.request.urlopen(req, timeout=12) as response:
             raw = response.read(limit + 1)
     except (OSError, urllib.error.URLError) as exc:

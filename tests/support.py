@@ -11,7 +11,7 @@ PLUGIN = ROOT / "skills/24-billys"
 HOOKS = ROOT / "hooks"
 
 HOST_ENV_KEYS = (
-    "BILLY_HOST",
+    "BILLY_HOST", "BILLY_TURN", "TRAE_SESSION_ID", "HERMES_SESSION_ID", "KIMI_SESSION_ID",
     "BILLY_SID",
     "ANTIGRAVITY_CONVERSATION_ID",
     "ANTIGRAVITY_HOME",
@@ -44,6 +44,7 @@ class BillyCase(unittest.TestCase):
         self.env = dict(
             clean_env,
             HOME=str(self.temp),
+            USERPROFILE=str(self.temp),
             BILLY_HOME=str(self.temp / "data"),
             PYTHONDONTWRITEBYTECODE="1",
         )

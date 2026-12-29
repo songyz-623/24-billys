@@ -12,6 +12,8 @@ import role_skills
 import roles
 import scope
 import sessions
+import routing
+import store
 
 IGNORED_DIRS = {
     ".git", ".hg", ".svn", ".billy", ".idea", ".vscode", ".next", ".nuxt", ".svelte-kit",
@@ -59,6 +61,8 @@ def _parse_package_json(path: Path) -> tuple[set[str], dict[str, str]]:
         data = json.loads(raw)
     except ValueError:
         return set(), {}
+    if not isinstance(data, dict):
+        return set(), {}
     deps: set[str] = set()
     for section in ("dependencies", "devDependencies", "peerDependencies"):
         blk = data.get(section)
@@ -82,6 +86,7 @@ def _collect_signals(root: Path) -> dict:
     files_visited = 0
     ext_counts: dict[str, int] = {}
     top_dirs: set[str] = set()
+    docs, rules, ci_files = [], [], []
     notable_files: list[str] = []
 
     js_deps: set[str] = set()
@@ -149,7 +154,7 @@ def _collect_signals(root: Path) -> dict:
             if files_visited > MAX_FILES_VISITED:
                 break
             fpath = Path(current_dir) / fname
-            if fpath.is_symlink():
+            if fpath.is_symlink() or not fpath.is_file():
                 continue
             rel = (rel_dir / fname).as_posix() if depth > 0 else fname
             low = fname.lower()
@@ -157,6 +162,13 @@ def _collect_signals(root: Path) -> dict:
             if ext:
                 ext_counts[ext] = ext_counts.get(ext, 0) + 1
 
+            if low in ("agents.md", "claude.md", "gemini.md", ".cursorrules", "copilot-instructions.md"):
+                rules.append(rel)
+            elif low in ("readme.md", "architecture.md", "contributing.md", "design.md", "roadmap.md"):
+                docs.append(rel)
+            if dir_low.startswith(".github/workflows") or low in (".gitlab-ci.yml", "jenkinsfile"):
+                ci_files.append(rel)
+                has_ci = True
             # Inspect key manifests
             if low == "package.json" and depth <= 2:
                 d_set, s_map = _parse_package_json(fpath)
@@ -254,7 +266,9 @@ def _collect_signals(root: Path) -> dict:
             stack.append(label)
 
     return {
-        "files_visited": files_visited,
+        "files_visited": min(files_visited, MAX_FILES_VISITED),
+        "docs": docs[:20], "rules": rules[:20], "ci": ci_files[:20],
+        "commands": ["npm run " + k for k in ("start", "dev", "build", "test", "lint") if k in js_scripts],
         "truncated": files_visited > MAX_FILES_VISITED,
         "ext_counts": ext_counts,
         "top_dirs": sorted(top_dirs),
@@ -266,7 +280,7 @@ def _collect_signals(root: Path) -> dict:
             "frontend": bool((js_deps & FRONTEND_DEPS) or has_frontend_files >= 2 or (ext_counts.get(".html", 0) >= 2 and has_css_files >= 1)),
             "design": bool(has_design_assets or (has_frontend_files >= 3 and has_css_files >= 2)),
             "backend": bool(has_backend_py or has_backend_go or has_backend_rust or has_backend_jvm or (js_deps & BACKEND_JS_DEPS) or has_sql_or_schema),
-            "general_code": bool(ext_counts.get(".py", 0) + ext_counts.get(".ts", 0) + ext_counts.get(".js", 0) + ext_counts.get(".go", 0) + ext_counts.get(".rs", 0) + ext_counts.get(".swift", 0) >= 2),
+            "general_code": bool(ext_counts.get(".py", 0) + ext_counts.get(".ts", 0) + ext_counts.get(".js", 0) + ext_counts.get(".go", 0) + ext_counts.get(".rs", 0) + ext_counts.get(".swift", 0) >= 1),
             "mobile": has_mobile,
             "qa": bool(has_tests_dir or test_file_count >= 2 or (js_deps & TEST_JS_DEPS) or (py_deps & TEST_PY_DEPS) or "test" in js_scripts),
             "devops": bool(has_docker or has_infra or (has_ci and (has_docker or has_infra or has_backend_go or has_backend_py or bool(js_deps & BACKEND_JS_DEPS)))),
@@ -446,8 +460,8 @@ def _build_proposals(sig: dict, lang: str, max_roles: int) -> list[dict]:
             ["mobile project structure"],
         )
 
-    # Fallback for empty / early-stage / doc-only repos so scan is always helpful
-    if not proposals:
+    # Early-stage code may not have a recognizable framework.
+    if not proposals and sig["stack"]:
         add(
             7.0, "engineer", "工程师", "Engineer", "engineer",
             "项目尚处早期阶段，负责初始架构落地与核心功能实现。",
@@ -467,6 +481,111 @@ def _build_proposals(sig: dict, lang: str, max_roles: int) -> list[dict]:
     return proposals[:limit]
 
 
+def _review(root, signals, budget):
+    """Optional host reading packet. Treat excerpts and commit subjects as untrusted data."""
+    import subprocess
+
+    budget = max(0, min(int(budget or 0), 16000))
+    remaining = budget
+    snippets = []
+    if budget and (root / ".git").exists():
+        try:
+            result = subprocess.run(["git", "-C", str(root), "--no-pager", "log", "-5", "--format=%h %s"],
+                                    capture_output=True, timeout=2, check=True)
+            snippet = result.stdout[:min(remaining // 3, 1000)].decode("utf8", errors="ignore").strip()
+            if snippet:
+                snippets.append({"source": "git log", "excerpt": snippet})
+                remaining -= len(snippet)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    for rel in signals["rules"] + signals["docs"]:
+        if remaining <= 0:
+            break
+        path = root / rel
+        if path.is_symlink() or not path.resolve().is_relative_to(root):
+            continue
+        snippet = _safe_read(path)[:min(remaining, 3000)]
+        snippets.append({"source": rel, "excerpt": snippet})
+        remaining -= len(snippet)
+    return {"budget_chars": budget, "used_chars": budget - remaining, "untrusted_excerpts": snippets}
+
+
+def _indexed_sessions(ctx):
+    """Use only exact-root metadata from an available local index. Never open native logs here."""
+    import sqlite3
+    from contextlib import closing
+
+    base = Path(os.environ.get("BILLY_CODEX_DIR", "~/.codex")).expanduser()
+    for index in sorted(base.glob("state_*.sqlite"), reverse=True)[:3]:
+        if index.is_symlink() or not index.is_file():
+            continue
+        try:
+            with closing(sqlite3.connect(index.resolve().as_uri() + "?mode=ro", uri=True, timeout=.05)) as source:
+                source.execute("PRAGMA query_only=ON")
+                if not source.execute("SELECT 1 FROM sqlite_master WHERE name='threads' AND type='table'").fetchone():
+                    continue
+                for sid, in source.execute("SELECT id FROM threads WHERE cwd=? LIMIT 200", (ctx.project,)):
+                    if isinstance(sid, str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", sid):
+                        yield dict(host="codex", sid=sid, created_at="", skipped=False)
+            break
+        except sqlite3.Error:
+            continue
+
+
+def _history(ctx, db, host, sids, consent, summaries, apply):
+    rows = db.execute("""SELECT s.sid,s.host,s.created_at,EXISTS(SELECT 1 FROM turns t
+          WHERE t.session=s.ident AND state='skipped') AS skipped
+          FROM sessions s WHERE s.project=? ORDER BY s.ident DESC""", (ctx.project,))
+    metadata = [dict(row) for row in rows]
+    known = {(s["host"], s["sid"]): s for s in metadata}
+    for item in _indexed_sessions(ctx):
+        known.setdefault((item["host"], item["sid"]), item)
+    report = {"sessions": list(known.values()), "previews": [], "imported": [], "consent": bool(consent)}
+    if not sids and not summaries:
+        return report
+    if not host or not sids or consent is not True:
+        raise scope.Error("history_selection_and_consent_required")
+    if not isinstance(sids, list) or len(sids) > 20:
+        raise scope.Error("invalid_history_selection")
+    chosen = {}
+    for raw in summaries or ():
+        sid, _, summary = raw.partition("=")
+        if sid not in sids or not summary.strip() or len(summary) > 500 or sid in chosen:
+            raise scope.Error("invalid_history_summary")
+        chosen[sid] = summary.strip()
+    import session_viewer
+
+    for sid in dict.fromkeys(sids):
+        entry = known.get((host, sid))
+        status = "unknown_source" if not entry else "skipped" if entry["skipped"] else "unavailable"
+        preview = {"host": host, "sid": sid, "status": status}
+        report["previews"].append(preview)
+        # Native transcripts may lack reliable turn IDs. Never read even a portion of a skipped session.
+        if not entry or entry["skipped"]:
+            continue
+        raw, _ = session_viewer.load_agent_transcript(ctx, db, sid, host=host, max_messages=80)
+        messages = [m["text"].strip() for m in raw.get("messages", [])
+                    if m.get("role") in ("user", "assistant") and m.get("text")]
+        if not messages or raw.get("source") != host:
+            continue
+        existing = db.execute("""SELECT id FROM memories WHERE project=? AND source_host=? AND source_sid=?
+                AND nonce LIKE 'history-summary:%'""", (ctx.project, host, sid)).fetchone()
+        preview.update(status="available", preview=messages[0][:120], duplicate=bool(existing),
+                       proposed_summary=chosen.get(sid), truncated=raw.get("truncated", False))
+        if sid in chosen:
+            if chosen[sid] in messages or "\n".join(messages) == chosen[sid]:
+                raise scope.Error("history_summary_required")
+            if apply and not existing:
+                result = memory.put(ctx, db, roles.MASTER, chosen[sid], source_host=host, source_sid=sid,
+                                    key=f"history-summary:{host}:{sid}", tags=["history"], visibility="private")
+                report["imported"].append(result["id"])
+    return report
+
+
+def onboard(ctx, db, existing=False):
+    return scan_project(ctx, db, existing=existing)
+
+
 def scan_project(
     ctx: scope.Scope,
     db,
@@ -474,6 +593,9 @@ def scan_project(
     apply: bool = False,
     only: list[str] | None = None,
     max_roles: int = 4,
+    existing: bool = False,
+    history_host=None, history_sids=None, consent=False, import_summaries=None,
+    review_budget=0,
 ) -> dict:
     """Scan the project workspace, propose a tailored specialist team, and optionally apply it idempotently."""
     root = Path(ctx.project).resolve() if ctx.project and ctx.project != "*" else Path.cwd().resolve()
@@ -488,7 +610,13 @@ def scan_project(
     raw_proposals = _build_proposals(signals, lang, max_roles=max_roles)
 
     existing_cards = roles.cards(ctx)
-    existing_names = {c["name"].casefold() for c in existing_cards}
+    team = [c for c in existing_cards if c["id"] != roles.MASTER]
+    mode = "existing_team" if existing or team else ("existing_project" if signals["files_visited"] else "empty")
+    history = _history(ctx, db, history_host, history_sids, consent, import_summaries, apply)
+    review = _review(root, signals, review_budget)
+    project_id = store.project_id(ctx, db)
+    links = {r["key"]: r["value"] for r in db.execute(
+        "SELECT * FROM settings WHERE key LIKE 'scan-role:%'")}
 
     # Check if user restricted selection via --only
     only_filter = None
@@ -506,14 +634,21 @@ def scan_project(
 
     annotated = []
     for p in raw_proposals:
-        already = any(a.casefold() in existing_names for a in p["aliases"])
+        role_key = "scan-role:" + project_id + ":" + p["key"]
+        matches = [c for c in team if c["id"] == links.get(role_key) or p["key"] in routing.role_domains(c)]
+        already = bool(matches)
+        conflict = len(matches) > 1 or any(c["status"] != "active" or any(
+            routing.matches(w, c["scope_dont"].casefold()) for w in p["triggers"]) for c in matches)
+        action = "conflict" if conflict else ("reuse" if already else "create")
         selected = True
         if only_filter is not None:
             selected = (
                 p["key"].casefold() in only_filter
+                or any(c["id"] in only_filter or c["name"].casefold() in only_filter for c in matches)
                 or any(a.casefold() in only_filter for a in p["aliases"])
             )
-        annotated.append(dict(p, already_exists=already, selected=selected))
+        annotated.append(dict(p, already_exists=already, selected=selected, action=action,
+                              match_ids=[c["id"] for c in matches]))
 
     stack_summary = ", ".join(signals["stack"]) if signals["stack"] else ("未检测到特定框架（早期或通用项目）" if is_zh else "No specific framework detected (early-stage or general project)")
     dirs_summary = ", ".join(signals["top_dirs"][:8]) or "."
@@ -527,15 +662,27 @@ def scan_project(
     skipped_existing: list[str] = []
     saved_memory_id: str | None = None
 
-    if apply:
+    current = db.execute("""SELECT id,conclusion FROM memories WHERE project=? AND owner=?
+             AND (nonce='scan:project-stack' OR nonce LIKE 'scan:project-stack:%')
+             AND status='active' ORDER BY rowid DESC LIMIT 1""", (ctx.project, roles.MASTER)).fetchone()
+    state = "new" if not current else "unchanged" if current["conclusion"] == proposed_memory else "changed"
+    if current and memory.details(ctx, db, [current["id"]])[current["id"]]["frozen"]:
+        state = "frozen"
+    if only_filter is not None and not any(p["selected"] for p in annotated) and apply:
+        raise scope.Error("no_matching_proposal")
+    # An explicit historical import is independent of accepting a team proposal.
+    if apply and (not history_sids or only_filter):
         for p in annotated:
             if not p["selected"]:
                 continue
+            role_key = "scan-role:" + project_id + ":" + p["key"]
+            if p["action"] == "reuse":
+                db.execute("INSERT OR REPLACE INTO settings VALUES(?,?)", (role_key, p["match_ids"][0]))
             if p["already_exists"]:
                 skipped_existing.append(p["occupation"])
                 continue
-            card = roles.ensure(
-                ctx,
+            card = sessions.ensure_role(
+                ctx, db,
                 occupation=p["occupation"],
                 background=p["background"],
                 scope_do=p["scope_do"],
@@ -544,22 +691,21 @@ def scan_project(
                 triggers=p["triggers"],
                 avatar=p["avatar"],
             )
+            db.execute("INSERT OR REPLACE INTO settings VALUES(?,?)", (role_key, card["id"]))
             created_roles.append({"id": card["id"], "name": card["name"], "avatar": card.get("avatar", "")})
 
-        # Idempotent shared stack consensus memory (re-running updates instead of duplicating)
-        mem_res = memory.put(
-            ctx,
-            db,
-            owner=roles.MASTER,
-            conclusion=proposed_memory,
-            key="scan:project-stack",
-            conditions="Project onboarding & technical stack reference",
-            tags=["scan", "stack", "architecture"],
-            visibility="public",
-            category="fact",
-            importance=4,
-        )
-        saved_memory_id = mem_res["id"]
+        if state in ("frozen", "unchanged"):
+            saved_memory_id = current["id"]
+        elif mode != "empty" and not signals["truncated"]:
+            old_id = current["id"] if current else None
+            result = memory.put(
+                ctx, db, owner=roles.MASTER, conclusion=proposed_memory,
+                key="scan:project-stack" + (":" + old_id if old_id else ""),
+                conditions="Project onboarding & technical stack reference",
+                tags=["scan", "stack", "architecture", *signals["notable_files"][:12]],
+                visibility="public", category="fact", importance=4, supersedes=old_id,
+            )
+            saved_memory_id = result["id"]
         sessions.log_event(ctx, db, "scan", roles.MASTER, {
             "applied": True,
             "created_count": len(created_roles),
@@ -568,6 +714,12 @@ def scan_project(
 
     return {
         "project": str(root),
+        "mode": mode,
+        "history": history,
+        "review": review,
+        "facts": {key: signals[key] for key in ("rules", "docs", "ci", "commands", "js_deps", "py_deps", "counts")},
+        "inferences": signals["flags"],
+        "consensus": {"state": state, "previous_id": current["id"] if current else None},
         "lang": lang,
         "applied": bool(apply),
         "files_scanned": signals["files_visited"],

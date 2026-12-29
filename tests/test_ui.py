@@ -458,8 +458,8 @@ class SpotlightUITests(BillyCase):
             claude_proj.mkdir(parents=True, exist_ok=True)
             (claude_proj / "sess_claude_modal_01.jsonl").write_text(
                 "\n".join([
-                    json.dumps({"type": "user", "timestamp": "2026-12-16T01:00:00Z", "message": {"role": "user", "content": "请把会话弹窗也加上"}}),
-                    json.dumps({"type": "assistant", "timestamp": "2026-12-16T01:00:05Z", "message": {"role": "assistant", "content": [{"type": "text", "text": "好的，支持点开看原始对话和 Billy 记录。"}]}}),
+                    json.dumps({"sessionId": "sess_claude_modal_01", "cwd": str(self.cwd), "type": "user", "timestamp": "2026-12-16T01:00:00Z", "message": {"role": "user", "content": "请把会话弹窗也加上"}}),
+                    json.dumps({"sessionId": "sess_claude_modal_01", "cwd": str(self.cwd), "type": "assistant", "timestamp": "2026-12-16T01:00:05Z", "message": {"role": "assistant", "content": [{"type": "text", "text": "好的，支持点开看原始对话和 Billy 记录。"}]}}),
                 ]) + "\n",
                 encoding="utf8",
             )
@@ -467,6 +467,7 @@ class SpotlightUITests(BillyCase):
             codex_sess.mkdir(parents=True, exist_ok=True)
             (codex_sess / "rollout-2026-12-16-sess_codex_wal_02.jsonl").write_text(
                 "\n".join([
+                    json.dumps({"type": "session_meta", "payload": {"id": "sess_codex_wal_02", "cwd": str(self.cwd)}}),
                     json.dumps({"type": "event_msg", "timestamp": "2026-12-16T02:00:00Z", "payload": {"type": "user_message", "message": "Check WAL mode"}}),
                     json.dumps({"type": "response_item", "timestamp": "2026-12-16T02:00:03Z", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "WAL mode verified."}]}}),
                 ]) + "\n",
@@ -541,13 +542,13 @@ class SpotlightUITests(BillyCase):
             cc_sub = cc_proj / "cc_main_01" / "subagents"
             cc_sub.mkdir(parents=True, exist_ok=True)
             (cc_proj / "cc_main_01.jsonl").write_text(
-                json.dumps({"type": "user", "message": {"role": "user", "content": "主会话开始"}}) + "\n",
+                json.dumps({"sessionId": "cc_main_01", "cwd": str(self.cwd), "type": "user", "message": {"role": "user", "content": "主会话开始"}}) + "\n",
                 encoding="utf8",
             )
             (cc_sub / "agent-des1.jsonl").write_text(
                 "\n".join([
-                    json.dumps({"type": "user", "message": {"role": "user", "content": "# 聚光灯简报 · 设计师 (role_x)\n- 当前任务：设计弹窗"}}),
-                    json.dumps({"type": "assistant", "message": {"role": "assistant", "content": "已完成弹窗视觉设计"}}),
+                    json.dumps({"sessionId": "cc_main_01", "cwd": str(self.cwd), "agentId": "agent-des1", "type": "user", "message": {"role": "user", "content": "# 聚光灯简报 · 设计师 (role_x)\n- 当前任务：设计弹窗"}}),
+                    json.dumps({"sessionId": "cc_main_01", "cwd": str(self.cwd), "agentId": "agent-des1", "type": "assistant", "message": {"role": "assistant", "content": "已完成弹窗视觉设计"}}),
                 ]) + "\n",
                 encoding="utf8",
             )
@@ -557,7 +558,7 @@ class SpotlightUITests(BillyCase):
             cx_day.mkdir(parents=True, exist_ok=True)
             (cx_day / "rollout-2026-12-16-cx_main_02.jsonl").write_text(
                 "\n".join([
-                    json.dumps({"type": "session_meta", "payload": {"id": "cx_main_02"}}),
+                    json.dumps({"type": "session_meta", "payload": {"id": "cx_main_02", "cwd": str(self.cwd)}}),
                     json.dumps({"type": "event_msg", "payload": {"type": "user_message", "message": "Codex main task"}}),
                 ]) + "\n",
                 encoding="utf8",
@@ -567,7 +568,7 @@ class SpotlightUITests(BillyCase):
                     json.dumps({
                         "type": "session_meta",
                         "payload": {
-                            "id": "cx_sub_be1",
+                            "id": "cx_sub_be1", "cwd": str(self.cwd),
                             "source": {"subagent": {"thread_spawn": {"parent_thread_id": "cx_main_02", "agent_role": "worker"}}},
                         },
                     }),
@@ -584,7 +585,7 @@ class SpotlightUITests(BillyCase):
             ag_sub.mkdir(parents=True, exist_ok=True)
             (ag_main / "transcript.jsonl").write_text(
                 "\n".join([
-                    json.dumps({"type": "USER_INPUT", "source": "USER_EXPLICIT", "content": "<USER_REQUEST>\n帮我派发测试角色验收\n</USER_REQUEST>\n<ADDITIONAL_METADATA>meta</ADDITIONAL_METADATA>"}),
+                    json.dumps({"conversationId": "ag_main_03", "cwd": str(self.cwd), "type": "USER_INPUT", "source": "USER_EXPLICIT", "content": "<USER_REQUEST>\n帮我派发测试角色验收\n</USER_REQUEST>\n<ADDITIONAL_METADATA>meta</ADDITIONAL_METADATA>"}),
                     json.dumps({
                         "type": "PLANNER_RESPONSE",
                         "source": "MODEL",
@@ -610,6 +611,7 @@ class SpotlightUITests(BillyCase):
                     json.dumps({
                         "type": "PLANNER_RESPONSE",
                         "source": "MODEL",
+                        "conversationId": "ag_sub_qa1", "cwd": str(self.cwd),
                         "thinking": "Need to run pytest across DST edge cases.",
                         "tool_calls": [
                             {"name": "run_command", "args": {"CommandLine": "\"pytest tests/\"", "toolSummary": "\"Run regression suite\""}},
@@ -646,6 +648,9 @@ class SpotlightUITests(BillyCase):
                     with urllib.request.urlopen(url + "/api/session?sid=cc_main_01&host=claude-code&subagent=agent-des1") as resp:
                         d_cc_sub = json.loads(resp.read().decode("utf8"))
                     self.assertEqual(d_cc_sub["active_subagent"], "agent-des1")
+                    self.assertEqual(d_cc_sub["sid"], "agent-des1")
+                    self.assertEqual(d_cc_sub["memories"], [])
+                    self.assertFalse(d_cc_sub["has_records"])
                     self.assertIn("已完成弹窗视觉设计", d_cc_sub["transcript"]["messages"][1]["text"])
 
                     # Codex discovery + switch
@@ -674,7 +679,7 @@ class SpotlightUITests(BillyCase):
                     self.assertEqual(msgs_ag[0]["role"], "user")
                     self.assertIn("请执行边界回归测试并汇报", msgs_ag[0]["text"])
                     self.assertEqual(msgs_ag[1]["role"], "step")
-                    self.assertIn("DST edge cases", msgs_ag[1]["thinking"])
+                    self.assertNotIn("thinking", msgs_ag[1])
                     self.assertEqual(msgs_ag[1]["tools"][0]["name"], "run_command")
                     self.assertIn("28 条边界用例全部通过", msgs_ag[1]["tools"][1]["body"])
                     self.assertIn("全部 28 条用例通过", msgs_ag[2]["text"])
@@ -745,7 +750,7 @@ class SpotlightUITests(BillyCase):
             cx_day = td_path / "codex" / "sessions" / "2026" / "12" / "16"
             cx_day.mkdir(parents=True, exist_ok=True)
             (cx_day / "rollout-2026-12-16-cx_parent_99.jsonl").write_text(
-                json.dumps({"type": "session_meta", "payload": {"id": "cx_parent_99"}}) + "\n",
+                json.dumps({"type": "session_meta", "payload": {"id": "cx_parent_99", "cwd": str(self.cwd)}}) + "\n",
                 encoding="utf8",
             )
 
@@ -755,7 +760,7 @@ class SpotlightUITests(BillyCase):
                     {
                         "type": "session_meta",
                         "payload": {
-                            "id": cid,
+                            "id": cid, "cwd": str(self.cwd),
                             "agent_nickname": nick,
                             "agent_path": apath,
                             "source": {
@@ -852,6 +857,9 @@ class SpotlightUITests(BillyCase):
                     sub_detail = session_viewer.session_detail(
                         ctx, db, "cx_parent_99", host="codex", subagent="cx_sub_arch2"
                     )
+                    self.assertEqual(sub_detail["sid"], "cx_sub_arch2")
+                    self.assertEqual([h["task_title"] for h in sub_detail["handoffs"]], ["交付闸门改造"])
+                    self.assertEqual(sub_detail["memories"], [])
                     msgs = sub_detail["transcript"]["messages"]
                     # <environment_context> filtered out -> 3 clean items: send_message, exec, assistant
                     self.assertEqual(len(msgs), 3)

@@ -147,7 +147,7 @@ class V2SkillsAndInstallTests(BillyCase):
 
         # Standalone CLI launcher works directly!
         cli_run = subprocess.run(
-            [str(bin_dir / "billy"), "status", "--json"],
+            [str(bin_dir / ("billy.cmd" if sys.platform == "win32" else "billy")), "status", "--json"],
             text=True, capture_output=True, cwd=self.cwd, env=self.env,
         )
         self.assertEqual(cli_run.returncode, 0, cli_run.stderr)

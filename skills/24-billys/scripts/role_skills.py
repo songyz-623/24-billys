@@ -311,6 +311,8 @@ def list_drafts(ctx: Scope) -> dict:
     if ctx.drafts_dir.is_dir():
         for md in sorted(ctx.drafts_dir.glob("*/SKILL.md")):
             meta_file = md.parent / ".draft.json"
+            if md.is_symlink() or md.parent.is_symlink() or meta_file.is_symlink():
+                continue
             meta = json.loads(meta_file.read_text(encoding="utf8")) if meta_file.is_file() else {}
             drafts.append({
                 "slug": md.parent.name,
@@ -332,17 +334,18 @@ def promote_draft(ctx: Scope, slug: str, bind_roles: list[str] | None = None) ->
     src_dir = ctx.drafts_dir / slug
     if not (src_dir / "SKILL.md").is_file():
         raise Error("draft_not_found")
+    if src_dir.is_symlink() or any(p.is_symlink() for p in src_dir.rglob("*")):
+        raise Error("invalid_skill_draft")
     meta_file = src_dir / ".draft.json"
     meta = json.loads(meta_file.read_text(encoding="utf8")) if meta_file.is_file() else {}
     header_info = skill_sources.header((src_dir / "SKILL.md").read_bytes()[:65536])
 
     dst_dir = ctx.skills_dir / slug
     if dst_dir.exists():
-        shutil.rmtree(dst_dir)
-    shutil.copytree(src_dir, dst_dir, ignore=shutil.ignore_patterns(".draft.json"))
-    shutil.rmtree(src_dir)
-
+        raise Error("skill_already_exists")
     targets = bind_roles if bind_roles is not None else ([meta["bind_hint"]] if meta.get("bind_hint") else [])
+    cards = [roles.show(ctx, ref) for ref in targets]
+    shutil.copytree(src_dir, dst_dir, ignore=shutil.ignore_patterns(".draft.json"))
     bound_ids = []
     proof = {
         "kind": "project_generated",
@@ -352,10 +355,10 @@ def promote_draft(ctx: Scope, slug: str, bind_roles: list[str] | None = None) ->
         "entry": str(dst_dir / "SKILL.md"),
         "package": "project:" + slug,
     }
-    for ref in targets:
-        card = roles.show(ctx, ref)
+    for card in cards:
         skill_cards.attach(ctx, card, proof)
         bound_ids.append(card["id"])
+    shutil.rmtree(src_dir)
 
     return {"promoted": True, "slug": slug, "entry": str(dst_dir / "SKILL.md"), "bound_roles": bound_ids}
 

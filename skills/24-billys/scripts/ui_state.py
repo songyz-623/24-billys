@@ -17,6 +17,8 @@ import roles
 import scope
 import store
 import workflow
+import tasks
+from version import VERSION
 
 # Retro 16-bit high-contrast palette (harmonized with pixel-art noir stage)
 ROLE_ACCENTS = (
@@ -104,9 +106,6 @@ HOST_BADGES: dict[str, tuple[str, str]] = {
     "cli": ("CLI", "#8f9db8"),
 }
 
-ORIGIN_SID_RE = re.compile(r"来源会话[：:]\s*([^\s\n]+)")
-
-
 def _host_meta(raw_host: str | None) -> tuple[str, str, str]:
     hid = (raw_host or "cli").strip().lower() or "cli"
     if hid in HOST_BADGES:
@@ -118,12 +117,22 @@ def _host_meta(raw_host: str | None) -> tuple[str, str, str]:
     return hid, hid.upper(), "#8f9db8"
 
 
-def _approx_tokens(text: str) -> int:
-    if not text:
-        return 0
-    cjk = sum(1 for ch in text if "\u4e00" <= ch <= "\u9fff")
-    other = len(text) - cjk
-    return max(1, int(cjk / 1.5 + other / 3.8))
+def _work_state(task: dict, by_task: dict) -> str:
+    status = task["status"]
+    if status == "running":
+        return task.get("activity") or "unknown"
+    if status in ("blocked", "pending"):
+        if any(by_task.get(dep, {}).get("status") != "delivered" for dep in task["dependencies"]):
+            return "waiting_upstream"
+    if status == "blocked":
+        if task.get("require_review") and not task.get("reviewed"):
+            return "awaiting_review"
+        if task.get("blocked_by"):
+            return "waiting_upstream"
+        return "waiting_user"
+    if status in ("paused", "failed"):
+        return "interrupted"
+    return "idle"
 
 
 def _parse_iso(ts: str | None) -> datetime | None:
@@ -269,20 +278,45 @@ def collect_state(
     default_lang = "en" if demo else i18n.resolve_lang(cfg.get("lang"))
     all_cards = roles.cards(ctx)
     card_by_id = {c["id"]: c for c in all_cards}
-    all_handoffs = handoffs.listing(ctx, db, limit=40)["handoffs"]
+    names = {rid: c["name"] for rid, c in card_by_id.items()}
+    all_handoffs = [
+        handoffs._row_to_dict(row, names) for row in db.execute(
+            "SELECT * FROM handoffs WHERE project=? ORDER BY id DESC", (ctx.project,)
+        )
+    ]
     for h in all_handoffs:
         sh, sh_lbl, sh_col = _host_meta(h.get("source_host"))
         h["source_host"] = sh
         h["source_host_label"] = sh_lbl
         h["source_host_color"] = sh_col
     drafts = role_skills.list_drafts(ctx)["drafts"]
+    for draft in drafts:
+        path = Path(draft["entry"])
+        if path.resolve().is_relative_to(ctx.drafts_dir.resolve()):
+            body = path.read_bytes()
+            try:
+                draft["body"] = body.decode("utf8")
+                draft["revision"] = hashlib.sha256(body).hexdigest()
+            except UnicodeDecodeError:
+                draft["body"] = draft["description"]
     search_mode = store.search_mode(db)
+    task_rows = []
+    while True:
+        page = tasks.list_tasks(ctx, db, limit=500, offset=len(task_rows))
+        task_rows.extend(page["tasks"])
+        if not page["tasks"] or len(task_rows) >= page["total"]:
+            break
+
+    active_packets = {row["handoff_id"] for row in task_rows if row["handoff_id"] is not None
+                      and row["status"] not in ("delivered", "cancelled")}
+    for packet in all_handoffs:
+        packet["in_use"] = packet["id"] in active_packets
 
     # Fetch active memories + peer grants
     mem_rows = db.execute(
         f"SELECT {memory.COLUMNS} FROM memories m "
         "WHERE m.project=? AND m.status='active' "
-        "ORDER BY m.importance DESC, m.updated_at DESC LIMIT 200",
+        "ORDER BY m.importance DESC, m.updated_at DESC, m.id",
         (ctx.project,),
     ).fetchall()
 
@@ -296,8 +330,10 @@ def collect_state(
 
     memories_list = []
     mem_counts: dict[str, dict[str, int]] = {}
+    metadata = memory.details(ctx, db, [r["id"] for r in mem_rows])
     for row in mem_rows:
         item = memory.item(row)
+        item.update(metadata.get(item["id"], {}))
         owner = item["owner"]
         granted = grants_map.get(item["id"], [])
         sh, sh_lbl, sh_col = _host_meta(item.get("source_host"))
@@ -312,10 +348,10 @@ def collect_state(
         bucket = mem_counts.setdefault(owner, {"private": 0, "shared": 0, "public": 0})
         bucket[item["visibility"]] = bucket.get(item["visibility"], 0) + 1
 
-    # Recent team activity events
+    # Index the full history for provenance. Only the activity feed is a preview.
     event_rows = db.execute(
         "SELECT id, host, kind, role_id, payload, created_at FROM events "
-        "WHERE project=? ORDER BY id DESC LIMIT 40",
+        "WHERE project=? ORDER BY id DESC",
         (ctx.project,),
     ).fetchall()
     events_list = []
@@ -341,15 +377,33 @@ def collect_state(
     # Per-role session & agent-host provenance aggregation
     role_sess_map: dict[str, dict[tuple[str, str], dict]] = {}
     role_host_seen: dict[str, set[str]] = {}
-    sid_host_lookup: dict[str, tuple[str, str]] = {}
-    for srow in db.execute(
-        "SELECT host, sid, created_at FROM sessions WHERE project=? ORDER BY ident DESC",
+    # The snapshot is scoped to one project. Never infer the host from a matching SID.
+    session_index = {}
+
+    def session(raw_host, sid):
+        sh, label, color = _host_meta(raw_host)
+        key = (sh, sid)
+        if key not in session_index:
+            session_index[key] = {
+                "host": sh, "sid": sid, "host_label": label, "host_color": color,
+                "roles": [], "created_at": "", "last_seen": "", "parent_sid": "", "summary": "",
+                "actions": [], "growth": [], "turns": [], "task_ids": [],
+                "handoff_ids": [], "memory_ids": [], "deliverables": [],
+            }
+        return session_index[key]
+
+    for row in db.execute("SELECT * FROM sessions WHERE project=? ORDER BY ident DESC", (ctx.project,)):
+        entry = session(row["host"], row["sid"])
+        entry["created_at"] = row["created_at"]
+        entry["last_seen"] = row["last_activity_at"] or row["created_at"]
+        entry["parent_sid"] = row["parent_sid"] or ""
+
+    for row in db.execute(
+        """SELECT s.host, s.sid, t.turn, t.state, t.topic, t.outcome FROM sessions s
+           JOIN turns t ON s.ident=t.session WHERE s.project=? ORDER BY t.ident""",
         (ctx.project,),
-    ).fetchall():
-        sh, _, _ = _host_meta(srow["host"])
-        prev = sid_host_lookup.get(srow["sid"])
-        if prev is None or (prev[0] == "cli" and sh != "cli"):
-            sid_host_lookup[srow["sid"]] = (sh, srow["created_at"] or "")
+    ):
+        session(row["host"], row["sid"])["turns"].append(dict(row))
 
     def _touch_session(
         rid: str,
@@ -367,18 +421,16 @@ def collect_state(
         if not rid or not sid:
             return
         sh, sh_lbl, sh_col = _host_meta(raw_host)
-        if sh == "cli" and sid in sid_host_lookup and sid_host_lookup[sid][0] != "cli":
-            sh, sh_lbl, sh_col = _host_meta(sid_host_lookup[sid][0])
+        full = session(sh, sid)
+        if rid not in full["roles"]:
+            full["roles"].append(rid)
+        if ts and ts > full["last_seen"]:
+            full["last_seen"] = ts
+        if summary and not full["summary"]:
+            full["summary"] = summary
         role_host_seen.setdefault(rid, set()).add(sh)
         bucket = role_sess_map.setdefault(rid, {})
         key = (sh, sid)
-        # Upgrade an earlier 'cli' fallback entry for the same sid when a real agent host is known
-        if sh != "cli" and ("cli", sid) in bucket and key not in bucket:
-            migrated = bucket.pop(("cli", sid))
-            migrated["host"] = sh
-            migrated["host_label"] = sh_lbl
-            migrated["host_color"] = sh_col
-            bucket[key] = migrated
         entry = bucket.get(key)
         if entry is None:
             entry = {
@@ -405,7 +457,7 @@ def collect_state(
         entry["handoff_count"] += inc_handoff
 
     for arow in db.execute(
-        """SELECT s.host, s.sid, s.created_at, a.role_id, t.topic, t.outcome, a.action
+        """SELECT s.host, s.sid, s.created_at, a.role_id, t.topic, t.outcome, t.turn, a.action, a.result, a.basis
            FROM actions a
            JOIN turns t ON a.turn = t.ident
            JOIN sessions s ON t.session = s.ident
@@ -413,6 +465,9 @@ def collect_state(
            ORDER BY t.ident DESC, a.rowid DESC""",
         (ctx.project,),
     ).fetchall():
+        session(arow["host"], arow["sid"])["actions"].append(
+            dict(arow, role_name=names.get(arow["role_id"], arow["role_id"]))
+        )
         _touch_session(
             arow["role_id"],
             arow["host"],
@@ -431,6 +486,9 @@ def collect_state(
            ORDER BY g.rowid DESC""",
         (ctx.project,),
     ).fetchall():
+        session(grow["host"], grow["sid"])["growth"].append(
+            dict(grow, role_name=names.get(grow["role_id"], grow["role_id"]))
+        )
         _touch_session(
             grow["role_id"],
             grow["host"],
@@ -439,22 +497,62 @@ def collect_state(
             ts=grow["created_at"] or "",
         )
 
+    by_task = {task["id"]: task for task in task_rows}
+    for row in db.execute(
+        """SELECT id, task_id, role_id, host, sid, start_host, start_sid, turn, started_at,
+                  ended_at, emitted_handoff FROM executions WHERE project=? ORDER BY rowid""",
+        (ctx.project,),
+    ):
+        task = by_task[row["task_id"]]
+        task.setdefault("executions", []).append(dict(row))
+        for host, sid in [(row["start_host"], row["start_sid"]), (row["host"], row["sid"])]:
+            if not sid:
+                continue
+            full = session(host, sid)
+            if task["id"] not in full["task_ids"]:
+                full["task_ids"].append(task["id"])
+                full["deliverables"].extend(task["deliverables"])
+            _touch_session(row["role_id"], host, sid, source="execution", summary=task["title"],
+                           ts=row["ended_at"] or row["started_at"])
+
+    for task in task_rows:
+        if task.get("sid"):
+            full = session(task.get("host"), task["sid"])
+            if task["id"] not in full["task_ids"]:
+                full["task_ids"].append(task["id"])
+                full["deliverables"].extend(task["deliverables"])
+            _touch_session(task["role_id"], task.get("host"), task["sid"], source="task",
+                           summary=task["title"], ts=task["updated_at"])
+
     for m in memories_list:
         if m.get("source_sid"):
+            session(m["source_host"], m["source_sid"])["memory_ids"].append(m["id"])
             _touch_session(
                 m["owner"],
                 m.get("source_host"),
                 m["source_sid"],
                 source="memory",
-                summary=m["conclusion"][:80],
                 ts=m.get("updated_at") or m.get("created_at") or "",
                 inc_memory=1,
             )
         elif m.get("source_host") and m["source_host"] != "cli":
             role_host_seen.setdefault(m["owner"], set()).add(m["source_host"])
 
+    # A memory can be used or revised in another session. Include only explicit links.
+    for link in db.execute(
+        """SELECT DISTINCT s.host, s.sid, m.id FROM sessions s JOIN turns t ON t.session=s.ident
+           JOIN links l ON l.turn=t.ident JOIN memories m ON m.id=l.memory_id
+           WHERE s.project=? AND m.project=? AND m.status='active'
+             AND (m.source_host<>s.host OR m.source_sid<>s.sid)""",
+        (ctx.project, ctx.project),
+    ):
+        session(link["host"], link["sid"])["memory_ids"].append(link["id"])
+
     for h in all_handoffs:
         if h.get("source_sid"):
+            full = session(h["source_host"], h["source_sid"])
+            full["handoff_ids"].append(h["id"])
+            full["deliverables"].extend(h["deliverables"])
             _touch_session(
                 h["from_role"],
                 h.get("source_host"),
@@ -470,22 +568,21 @@ def collect_state(
     for e in events_list:
         if e["role_id"] and e["host"] != "cli":
             role_host_seen.setdefault(e["role_id"], set()).add(e["host"])
-        orig_sid = (e["payload"] or {}).get("origin_sid")
+        orig_sid = e["payload"].get("origin_sid") or e["payload"].get("sid")
         if e["role_id"] and orig_sid:
             _touch_session(
                 e["role_id"],
                 e["host"],
                 orig_sid,
-                source="born",
+                source=e["kind"],
+                summary=e["payload"].get("task") or "",
                 ts=e["created_at"] or "",
             )
 
-    for c in all_cards:
-        m_orig = ORIGIN_SID_RE.search(c.get("background") or "")
-        if m_orig:
-            osid = m_orig.group(1)
-            ohost, ots = sid_host_lookup.get(osid, ("cli", ""))
-            _touch_session(c["id"], ohost, osid, source="born", ts=ots)
+    sessions = sorted(session_index.values(), key=lambda s: s["last_seen"], reverse=True)
+    for entry in sessions:
+        entry["role_names"] = [names.get(rid, rid) for rid in entry["roles"]]
+        entry["actions"].reverse()
 
     ho_in: dict[str, int] = {}
     ho_out: dict[str, int] = {}
@@ -493,115 +590,66 @@ def collect_state(
         ho_out[h["from_role"]] = ho_out.get(h["from_role"], 0) + 1
         ho_in[h["to_role"]] = ho_in.get(h["to_role"], 0) + 1
 
-    # Determine ALL currently on-duty personas in parallel from brief / finish / abort events
+    # Project execution activity onto the stage without changing stored task state.
     default_budget = int(cfg.get("brief_budget_tokens", 2500))
     timeout_minutes = int(cfg.get("spotlight_timeout_minutes", 30))
     now_utc = datetime.now(timezone.utc)
 
-    duty_rows = db.execute(
-        "SELECT id, kind, role_id, payload, created_at FROM ("
-        "  SELECT id, kind, role_id, payload, created_at FROM events "
-        "  WHERE project=? AND kind IN ('brief', 'finish', 'abort') "
-        "  ORDER BY id DESC LIMIT 120"
-        ") ORDER BY id ASC",
-        (ctx.project,),
-    ).fetchall()
-
-    on_duty_map: dict[str, dict] = {}
-    last_finished_brief: dict | None = None
-    last_brief_by_role: dict[str, dict] = {}
-    for row in duty_rows:
-        rid = row["role_id"] or ""
-        if rid not in card_by_id:
+    # A role can run several tasks. Attribute a brief only to its own execution.
+    for row in reversed(events_list):
+        if row["kind"] != "brief":
             continue
-        try:
-            payload = json.loads(row["payload"] or "{}")
-        except ValueError:
-            payload = {}
-        kind = row["kind"]
-        if kind == "brief":
-            entry = {
-                "role_id": rid,
-                "role_name": card_by_id[rid]["name"],
-                "status": "in_spot",
-                "task": payload.get("task") or "Working in The Spot",
-                "estimated_tokens": int(payload.get("estimated_tokens") or 0),
-                "budget_tokens": int(payload.get("budget_tokens") or default_budget),
-                "started_at": row["created_at"],
-                "event_id": row["id"],
-            }
-            on_duty_map[rid] = entry
-            last_brief_by_role[rid] = entry
-        elif kind == "finish":
-            prev = on_duty_map.pop(rid, None) or last_brief_by_role.get(rid)
-            if prev:
-                last_finished_brief = dict(prev, status="completed")
-            else:
-                last_finished_brief = {
-                    "role_id": rid,
-                    "role_name": card_by_id[rid]["name"],
-                    "status": "completed",
-                    "task": payload.get("task") or "Completed task",
-                    "estimated_tokens": 0,
-                    "budget_tokens": default_budget,
-                    "started_at": row["created_at"],
-                    "event_id": row["id"],
-                }
-        elif kind == "abort":
-            on_duty_map.pop(rid, None)
-
-    spotlights: list[dict] = []
-    timed_out_count = 0
-    for entry in sorted(on_duty_map.values(), key=lambda x: x["event_id"]):
-        if timeout_minutes > 0:
-            started_dt = _parse_iso(entry.get("started_at"))
-            if started_dt is not None and (now_utc - started_dt) > timedelta(minutes=timeout_minutes):
-                timed_out_count += 1
-                continue
-        if entry["estimated_tokens"] <= 0:
-            card_ref = card_by_id.get(entry["role_id"], {})
-            entry["estimated_tokens"] = min(
-                entry["budget_tokens"],
-                max(180, _approx_tokens(card_ref.get("background", "") + card_ref.get("personality", "") + entry["task"])),
+        payload = row["payload"]
+        task = by_task.get(payload.get("task_id"))
+        if task:
+            task.update(
+                started_at=row["created_at"], event_id=row["id"],
+                budget_tokens=payload.get("budget_tokens") or default_budget,
+                estimated_tokens=payload.get("estimated_tokens") or 0,
+                route_reason=payload.get("route_reason") or task.get("route_reason") or "",
             )
-        spotlights.append({
-            "role_id": entry["role_id"],
-            "role_name": entry["role_name"],
-            "status": "in_spot",
-            "task": entry["task"],
-            "estimated_tokens": entry["estimated_tokens"],
-            "budget_tokens": entry["budget_tokens"],
-            "started_at": entry["started_at"],
-        })
 
-    # Backward-compatible primary spotlight summary
-    spot_role_id = roles.MASTER
-    spot_status = "orchestrating"
-    spot_task = "Ready to route tasks & coordinate project specialists"
-    spot_tokens = 0
-    spot_budget = default_budget
-    spot_started_at = None
-
-    if spotlights:
-        primary = spotlights[-1]
-        spot_role_id = primary["role_id"]
-        spot_status = "in_spot"
-        spot_task = primary["task"]
-        spot_tokens = primary["estimated_tokens"]
-        spot_budget = primary["budget_tokens"]
-        spot_started_at = primary["started_at"]
-    elif last_finished_brief is not None:
-        spot_role_id = last_finished_brief["role_id"]
-        spot_status = "completed"
-        spot_task = last_finished_brief["task"]
-        spot_tokens = last_finished_brief["estimated_tokens"]
-        spot_budget = last_finished_brief["budget_tokens"]
-        spot_started_at = last_finished_brief["started_at"]
-    elif events_list:
-        top = events_list[0]
-        if top["kind"] != "abort" and top["role_id"] in card_by_id:
-            spot_role_id = top["role_id"]
-            spot_task = top["payload"].get("task") or spot_task
+    on_duty = {}
+    timed_out = set()
+    by_role = {}
+    for task in sorted(task_rows, key=lambda item: item.get("event_id", 0)):
+        rid = task["role_id"]
+        state = _work_state(task, by_task)
+        if rid not in card_by_id:
+            task["work_state"] = "unknown"
+            continue
+        if task["status"] == "running" and state == "unknown":
+            last = _parse_iso(task.get("updated_at"))
+            if timeout_minutes and last and now_utc - last > timedelta(minutes=timeout_minutes):
+                timed_out.add(rid)
+        if state == "running":
+            start = task.get("started_at") or task["updated_at"]
+            last_activity = _parse_iso(task.get("heartbeat_at") or start)
+            if not last_activity or (timeout_minutes > 0 and now_utc - last_activity > timedelta(minutes=timeout_minutes)):
+                timed_out.add(rid)
+                state = "unknown"
+            elif card_by_id[rid]["status"] == "active":
+                on_duty[rid] = {
+                    "role_id": rid, "role_name": names[rid], "task_id": task["id"],
+                    "status": "in_spot", "task": task["title"], "started_at": start,
+                    "estimated_tokens": task.get("estimated_tokens", 0),
+                    "budget_tokens": task.get("budget_tokens", default_budget),
+                    "host": task.get("host"), "route_reason": task.get("route_reason", ""),
+                }
+        task["work_state"] = state
+        if state != "idle":
+            previous = by_role.get(rid)
+            if not previous or previous["updated_at"] <= task["updated_at"]:
+                by_role[rid] = task
+    spotlights = sorted(on_duty.values(), key=lambda item: by_task[item["task_id"]].get("event_id", 0))
+    timed_out_count = len(timed_out.difference(on_duty))
+    primary = spotlights[-1] if spotlights else {}
+    spot_role_id = primary.get("role_id", roles.MASTER)
+    spot_status = primary.get("status", "idle")
+    spot_task = primary.get("task", "")
+    spot_tokens = primary.get("estimated_tokens", 0)
+    spot_budget = primary.get("budget_tokens", default_budget)
+    spot_started_at = primary.get("started_at")
 
     roles_payload = []
     seen_sigs: set[tuple] = set()
@@ -613,18 +661,19 @@ def collect_state(
             role_sess_map.get(rid, {}).values(),
             key=lambda x: (x["last_seen"], x["action_count"] + x["memory_count"] + x["handoff_count"]),
             reverse=True,
-        )[:20]
+        )
         raw_hosts = sorted(role_host_seen.get(rid, set()))
-        if len(raw_hosts) > 1 and "cli" in raw_hosts:
-            raw_hosts = [h for h in raw_hosts if h != "cli"]
         agent_hosts = [
             {"id": h_id, "label": h_lbl, "color": h_col}
             for h_id, h_lbl, h_col in (_host_meta(h) for h in raw_hosts)
         ]
+        task = by_task[on_duty[rid]["task_id"]] if rid in on_duty else by_role.get(rid, {})
         roles_payload.append({
             "id": rid,
             "name": c["name"],
             "status": c["status"],
+            "work_state": "dormant" if c["status"] == "dormant" else task.get("work_state", "idle"),
+            "task_id": task.get("id"),
             "is_master": rid == roles.MASTER,
             "accent": _accent_for(rid, idx),
             "sprite_kind": sprite_kind,
@@ -659,12 +708,6 @@ def collect_state(
         or m["visibility"] == "public"
         or (m["visibility"] == "shared" and spot_role_id in m["granted_readers"])
     )
-    if spot_tokens <= 0:
-        spot_card = card_by_id.get(spot_role_id, {})
-        spot_tokens = min(
-            spot_budget,
-            max(180, _approx_tokens(spot_card.get("background", "") + spot_card.get("personality", "") + spot_task) + visible_to_spot * 42),
-        )
 
     project_name = Path(ctx.project).name if ctx.project and ctx.project != "*" else "global"
     active_count = sum(1 for r in roles_payload if r["status"] == "active")
@@ -672,7 +715,7 @@ def collect_state(
     pending_handoffs = sum(1 for h in all_handoffs if h["status"] in ("pending", "accepted"))
 
     return {
-        "version": "2.4.2",
+        "version": VERSION,
         "demo": demo,
         "lang": default_lang,
         "supported_langs": [{"code": k, "label": i18n.LANG_LABELS[k]} for k in i18n.SUPPORTED_LANGS],
@@ -681,6 +724,7 @@ def collect_state(
         "project": {
             "name": project_name,
             "path": ctx.project,
+            "id": store.project_id(ctx, db),
             "billy_dir": str(ctx.directory),
             "search_mode": search_mode,
             "split_mode": cfg["split_mode"],
@@ -713,10 +757,12 @@ def collect_state(
             "exclusive_isolated": exclusive_isolated,
             "visible_to_spot": visible_to_spot,
         },
+        "sessions": sessions,
+        "tasks": task_rows,
         "roles": roles_payload,
         "memories": memories_list,
         "handoffs": all_handoffs,
-        "events": events_list,
+        "events": events_list[:40],
         "drafts": drafts,
         "replay_steps": replay_steps or [],
     }
@@ -727,7 +773,7 @@ def search_memories_snapshot(ctx: scope.Scope, db, reader: str, query: str, limi
     card = roles.resolve_role(ctx, reader)
     rid = card["id"]
     if not query.strip():
-        res = memory.listing(ctx, db, reader=rid, scope_filter="all", limit=limit)
+        res = memory.list_memories(ctx, db, reader=rid, scope_filter="all", limit=limit)
     else:
         res = memory.search(ctx, db, query=query.strip(), reader=rid, limit=limit)
     all_cards = {c["id"]: c["name"] for c in roles.cards(ctx)}
@@ -978,8 +1024,8 @@ def create_demo_workspace() -> tuple[tempfile.TemporaryDirectory, scope.Scope, l
                     },
                 ],
                 "active_handoff_id": None,
-                "caption": "Billy splits Designer into The Spot — clean 890-token brief, focused solely on UI tokens & visual flow.",
-                "caption_zh": "比利将「Designer」送入聚光灯 — 仅 890 token 干净简报，专注视觉与交互，不被后端细节干扰。",
+                "caption": "Designer starts with the week grid and reminder sheet.",
+                "caption_zh": "设计师开始处理周视图与提醒面板。",
             },
             {
                 "id": "step_2",
@@ -1006,8 +1052,8 @@ def create_demo_workspace() -> tuple[tempfile.TemporaryDirectory, scope.Scope, l
                     },
                 ],
                 "active_handoff_id": None,
-                "caption": "Designer & Architect work in parallel inside an expanded spotlight — isolated contexts & independent token budgets, zero cross-pollution.",
-                "caption_zh": "设计师与架构师同站扩大的聚光灯下并行执勤 — 独立上下文、独立 token 预算，双线推进互不污染。",
+                "caption": "Designer and Architect work in parallel on the UI and recurrence rules.",
+                "caption_zh": "设计师与架构师并行处理界面和重复日程规则。",
             },
             {
                 "id": "step_3",
@@ -1067,3 +1113,27 @@ def create_demo_workspace() -> tuple[tempfile.TemporaryDirectory, scope.Scope, l
         ]
 
     return tmp, ctx, replay_steps
+
+
+def session_page(state: dict, qs: dict) -> dict:
+    """Filter before slicing, using the same projection as the self-contained view."""
+    limit, offset = int(qs.get("limit", 20)), int(qs.get("offset", 0))
+    if not 1 <= limit <= 500 or offset < 0:
+        raise scope.Error("invalid_page")
+    terms = qs.get("q", "").casefold().split()
+    titles = {r["id"]: r["title"] for r in state["tasks"]}
+    rows = []
+    for record in state["sessions"]:
+        if qs.get("host") and record["host"] != qs["host"]:
+            continue
+        if qs.get("role") and qs["role"] not in record["roles"]:
+            continue
+        values = [record[key] for key in ("host", "host_label", "sid", "created_at", "last_seen", "summary")]
+        values.extend(record["role_names"])
+        values.extend(record["deliverables"])
+        values.extend(titles[tid] for tid in record["task_ids"])
+        haystack = " ".join(values).casefold()
+        if all(term in haystack for term in terms):
+            rows.append(record)
+    return {"total": len(rows), "sessions": rows[offset:offset+limit],
+            "limit": limit, "offset": offset, "project_id": state["project"]["id"]}

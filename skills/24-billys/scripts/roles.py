@@ -10,7 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import skill_cards
-from scope import Error, Scope, atomic, library_dir, now_iso
+from scope import Error, Scope, atomic, library_dir, load_config, now_iso
 
 MASTER = "role_billy"
 
@@ -308,19 +308,19 @@ def ensure(
         resolved_bg = f"作为全局{resolved_name}参与工作；项目经历可在相应项目中查询。"
     else:
         resolved_bg = background.strip() if isinstance(background, str) and background.strip() else _default_background(resolved_name, scope_do)
-        if origin_sid:
-            resolved_bg = f"{resolved_bg}\n\n来源会话：{origin_sid}"
+        # Origin stays in SQLite growth records. Markdown cards can be tracked by Git.
 
     cleaned_abilities = [str(x).strip() for x in abilities if str(x).strip()]
     if not cleaned_abilities:
         cleaned_abilities = _default_abilities(resolved_name, scope_do)
 
     if personality is None:
-        personality = (
-            "我想先听清每个人在意什么。意见打架时，我会把分歧摊开，再拿个主意。"
-            if role_id == MASTER
-            else secrets.choice(BIRTH_DEFAULTS)
-        )
+        if load_config(ctx).get("style") == "immersive":
+            personality = ("我想先听清每个人在意什么。意见打架时，我会把分歧摊开，再拿个主意。"
+                           if role_id == MASTER else secrets.choice(BIRTH_DEFAULTS))
+        else:
+            personality = ("先明确交付目标与分工，再汇总结果和未决事项。" if role_id == MASTER
+                           else f"从{resolved_name}的职责出发，用证据说明取舍、风险与验证结果。")
     personality = validate_personality(personality)
 
     trigger_list = (
@@ -504,27 +504,29 @@ def listing(ctx: Scope) -> dict:
     }
 
 
-def export_bundle(ctx: Scope, db, id: str, dest: str | None = None) -> dict:
-    """Export a mature persona (card + portable memories + skill names) to ~/.billy/library or custom path."""
+def export_bundle(ctx: Scope, db, id: str, dest: str | None = None, preview=False, include_memories=None) -> dict:
+    """Explicitly portable methods only. Personal notes, role prose and project paths stay local."""
+    import memory
     card = show(ctx, id)
     rows = db.execute(
-        """SELECT conclusion, conditions, tags, category, importance
+        """SELECT id, conclusion, conditions, tags, category, importance
            FROM memories
            WHERE project=? AND owner=? AND status='active' AND portability='portable'
            ORDER BY importance DESC, rowid DESC""",
         (ctx.project, card["id"]),
     ).fetchall()
+    info = memory.details(ctx, db, (r["id"] for r in rows))
+    rows = [r for r in rows if info[r["id"]]["scope"] in ("user", "role")
+            and not info[r["id"]]["expires_at"] and r["category"] in ("pattern", "preference")]
+    if include_memories is not None:
+        if set(include_memories).difference(r["id"] for r in rows):
+            raise Error("memory_not_portable")
+        rows = [r for r in rows if r["id"] in include_memories]
     bundle = {
         "format": "24-billys-persona-v2",
         "exported_at": now_iso(),
         "name": card["name"],
-        "background": card["background"],
-        "abilities": card["abilities"],
-        "scope_do": card["scope_do"],
-        "scope_dont": card["scope_dont"],
-        "triggers": card["triggers"],
         "model_hint": card["model_hint"],
-        "personality": card["personality"],
         "skill_names": [s["name"] for s in card["skills"]],
         "portable_memories": [
             {
@@ -537,6 +539,9 @@ def export_bundle(ctx: Scope, db, id: str, dest: str | None = None) -> dict:
             for r in rows
         ],
     }
+    if preview:
+        return {"exported": False, "preview": bundle, "portable_memory_count": len(rows),
+                "memory_ids": [r["id"] for r in rows]}
     target = Path(dest).expanduser().resolve() if dest else (library_dir() / f"{card['name']}.json")
     atomic(target, json.dumps(bundle, ensure_ascii=False, indent=2) + "\n")
     return {"exported": True, "path": str(target), "portable_memory_count": len(rows), "name": card["name"]}
@@ -572,7 +577,7 @@ def import_bundle(ctx: Scope, db, source: str, occupation: str | None = None) ->
         key = "imported:" + hashlib.sha256(
             f"{card['id']}:{entry['conclusion']}:{idx}".encode("utf8")
         ).hexdigest()[:24]
-        mem_mod.put(
+        stored = mem_mod.put(
             ctx,
             db,
             owner=card["id"],
@@ -585,7 +590,7 @@ def import_bundle(ctx: Scope, db, source: str, occupation: str | None = None) ->
             portability="portable",
             importance=entry.get("importance", 4),
         )
-        imported_memories += 1
+        imported_memories += int(stored["created"])
     return {
         "imported": True,
         "role": card,
