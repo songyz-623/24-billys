@@ -172,6 +172,22 @@ class SpotlightUITests(BillyCase):
         # Sibling roles (前端 vs 后端) MUST NOT produce identical sprites!
         self.assertNotEqual(by_name["前端"]["avatar_spec"], by_name["后端"]["avatar_spec"])
 
+    def test_same_seed_preserves_parts_and_distinguishes_siblings(self):
+        from unittest.mock import patch
+
+        def render_team():
+            seen = set()
+            return [ui_state.resolve_avatar(
+                {"id": f"role_{i}", "name": "前端", "avatar": "cap+visor+shield"}, i, seen
+            )[1] for i in range(1, 25)]
+
+        with patch.object(ui_state, "_sprite_seed", return_value=42):
+            team = render_team()
+            self.assertEqual(team, render_team())
+        self.assertEqual(len({json.dumps(spec, sort_keys=True) for spec in team}), 24)
+        for spec in team:
+            self.assertEqual((spec["hair"], spec["eyes"], spec["prop"]), ("cap", "visor", "shield"))
+
     def test_parallel_spotlights_abort_and_timeout(self):
         from datetime import datetime, timedelta, timezone
 

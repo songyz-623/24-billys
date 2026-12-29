@@ -219,16 +219,6 @@ def resolve_avatar(card: dict, idx: int, seen_signatures: set[tuple]) -> tuple[s
         kind, _, hair, eyes, outfit, prop, hat_col, coat_idx, prop_accent = matched
         coat, coat_s = COAT_COLORS[coat_idx]
         hair_col = HAIR_COLORS[(seed >> 4) % len(HAIR_COLORS)]
-        # Anti-collision: if another persona in the same project already shares this exact archetype
-        # (e.g., Frontend + Backend + Mobile), vary headgear/coat/accent deterministically so they never clone!
-        sig = (hair, eyes, outfit, prop, coat_idx)
-        if sig in seen_signatures:
-            alt_hairs = ("spiky", "parted", "bob", "beanie", "ponytail", "messy")
-            hair = alt_hairs[(seed >> 8) % len(alt_hairs)]
-            coat, coat_s = COAT_COLORS[(coat_idx + 1 + (seed >> 12)) % len(COAT_COLORS)]
-            hat_col = accent
-            prop_accent = accent
-        seen_signatures.add((hair, eyes, outfit, prop, coat))
     else:
         # Tier 3: Infinite deterministic procedural RPG character (>46,000 combinations!)
         kind = "custom"
@@ -251,6 +241,19 @@ def resolve_avatar(card: dict, idx: int, seen_signatures: set[tuple]) -> tuple[s
             outfit = tok
         elif tok in PROP_PARTS:
             prop = tok
+
+    # Compare actual parts and colors after overrides. Only identical sprites
+    # need a different palette, so existing distinct designs stay untouched.
+    def signature():
+        return hair, eyes, outfit, prop, hair_col, skin, hat_col, coat, prop_accent
+
+    if signature() in seen_signatures:
+        for offset in range(len(COAT_COLORS) * (len(ROLE_ACCENTS) - 1)):
+            coat, coat_s = COAT_COLORS[(seed + offset) % len(COAT_COLORS)]
+            hat_col = prop_accent = _accent_for(rid, idx + offset // len(COAT_COLORS))
+            if signature() not in seen_signatures:
+                break
+    seen_signatures.add(signature())
 
     return kind, {
         "kind": kind,
