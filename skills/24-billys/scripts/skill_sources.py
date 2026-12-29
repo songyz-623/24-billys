@@ -305,7 +305,7 @@ def disk_files(candidate: dict):
         for name in names:
             if name not in IGNORE:
                 file = parent / name
-                collect(file, str(file.relative_to(directory)))
+                collect(file, file.relative_to(directory).as_posix())
     inherited = []
     for parent in directory.parents:
         if not parent.is_relative_to(root):

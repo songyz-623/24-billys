@@ -335,8 +335,6 @@ def strip_block(path: Path, raw: bytes) -> bytes | None:
     if not pattern.search(original):
         return raw
     cleaned = pattern.sub("", original, count=1)
-    # Trim leading blank lines left behind if block was at top of file
-    cleaned = re.sub(r"\A(?:\r?\n)+", "", cleaned)
     if not cleaned.strip():
         return None
     return bom + cleaned.encode("utf8")
@@ -380,7 +378,9 @@ def uninstall_project(project: Path, *, purge_data: bool = False) -> dict:
             full = root / rel
             if not full.exists() or full.is_symlink() or not full.is_file():
                 continue
-            raw = full.read_bytes()
+            raw, mode = snapshot(root, rel)
+            if raw is None:
+                continue
             after = strip_block(rel, raw)
             if after == raw:
                 continue
@@ -389,7 +389,7 @@ def uninstall_project(project: Path, *, purge_data: bool = False) -> dict:
                 _prune_empty_dirs(root, full.parent)
                 removed_files.append(str(rel))
             else:
-                scope.atomic(full, after.decode("utf8"))
+                apply_changes(root, {rel: (raw, mode, after)})
                 cleaned_guides.append(str(rel))
 
         # 2. Remove dedicated 24-billys rule files and project skill stubs

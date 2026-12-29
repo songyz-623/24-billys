@@ -76,6 +76,7 @@ class ProjectInstall(BillyCase):
         original = b"\xef\xbb\xbf# Existing\r\n\r\n  keep spacing  "
         path.write_bytes(original)
         path.chmod(0o640)
+        original_mode = path.stat().st_mode & 0o777  # Windows only honors the read-only bit.
         override = self.cwd / "AGENTS.override.md"
         override.write_text("Personal Codex instructions\n")
         self.install("--agents", "codex")
@@ -85,7 +86,7 @@ class ProjectInstall(BillyCase):
         first = path.stat()
         self.install("--agents", "codex")
         self.assertEqual(path.stat().st_mtime_ns, first.st_mtime_ns)
-        self.assertEqual(path.stat().st_mode & 0o777, 0o640)
+        self.assertEqual(path.stat().st_mode & 0o777, original_mode)
         self.assertTrue(path.read_bytes().startswith(original[:3]))
         self.assertIn(original[3:], path.read_bytes())
 
@@ -184,6 +185,18 @@ class ProjectInstall(BillyCase):
         self.assertEqual(agents.read_bytes(), b"existing guidance")
         self.assertFalse((self.runtime / "scripts/billy_cli.py").exists())
         self.assertEqual(list(self.cwd.rglob(".24-billys-*")), [])
+
+    def test_uninstall_keeps_original_guide_bytes(self):
+        guides = {
+            "AGENTS.md": b"\xef\xbb\xbf\r\n# Original\r\nLine two\r\n",
+            "CLAUDE.md": b"\n\n# Rules\nKeep the final line",
+        }
+        for name, raw in guides.items():
+            (self.cwd / name).write_bytes(raw)
+        self.install("--agents", "codex", "claude-code")
+        self.install("--uninstall")
+        for name, raw in guides.items():
+            self.assertEqual((self.cwd / name).read_bytes(), raw)
 
     def test_uninstall_preserves_user_rules_and_optional_purge_data(self):
         claude = self.cwd / "CLAUDE.md"

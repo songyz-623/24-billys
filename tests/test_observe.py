@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from contextlib import closing
 import sqlite3
 from support import BillyCase, HOOKS
 
@@ -36,7 +37,7 @@ class Observe(BillyCase):
         self.hook("Stop", "t2")
         self.hook("Stop", "t2")
         self.assertEqual(len(self.call("memory.history", id=result["memory_ids"][0])["links"]), 1)
-        with sqlite3.connect(work / "billy.db") as db:
+        with closing(sqlite3.connect(work / "billy.db")) as db, db:
             self.assertNotIn("NEVER_COPY", "\n".join(db.iterdump()))
         for card in work.rglob("*.md"):
             self.assertNotIn("NEVER_COPY", card.read_text())

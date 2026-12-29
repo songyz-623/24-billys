@@ -23,7 +23,7 @@ class TaskFlow(unittest.TestCase):
         self.project.mkdir()
         env = patch.dict(
             os.environ,
-            {"HOME": temp.name, "BILLY_HOME": str(self.root / "home"), "BILLY_HOST": "codex"},
+            {"HOME": temp.name, "USERPROFILE": temp.name, "BILLY_HOME": str(self.root / "home"), "BILLY_HOST": "codex"},
             clear=True,
         )
         env.start()

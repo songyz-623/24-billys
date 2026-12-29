@@ -1,6 +1,6 @@
 from pathlib import Path
 from support import BillyCase
-from test_history import FAKE
+from test_history import FAKE, install_fake_codex
 
 
 class ReviewRegressions(BillyCase):
@@ -8,11 +8,9 @@ class ReviewRegressions(BillyCase):
         self.enable("global")
         nested = self.cwd / "child"
         (nested/".git").mkdir(parents=True)
-        exe = self.temp / "codex"
-        exe.write_text(FAKE.replace('root if params["threadId"]!="X" else root+"-other"',
-                                    'root+"/child" if params["threadId"]=="B" else root'))
-        exe.chmod(0o700)
-        self.env["PATH"] = str(self.temp) + ":" + self.env["PATH"]
+        install_fake_codex(self.temp, self.env, FAKE.replace(
+            'root if params["threadId"]!="X" else root+"-other"',
+            'root+"/child" if params["threadId"]=="B" else root'))
         first = self.call("history.list", root=str(self.cwd))
         second = self.call("history.list", root=str(self.cwd), cursor=first["next_cursor"])
         self.assertNotIn("B", [row["sid"] for row in second["sessions"]])

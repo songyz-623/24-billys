@@ -20,7 +20,7 @@ import scope
 class Quality(BillyCase):
     def setUp(self):
         super().setUp()
-        env = patch.dict(os.environ, {"HOME": str(self.temp), "BILLY_HOME": str(self.temp / "data"),
+        env = patch.dict(os.environ, {"HOME": str(self.temp), "USERPROFILE": str(self.temp), "BILLY_HOME": str(self.temp / "data"),
                                      "BILLY_CODEX_RPC_DISABLE": "1"}, clear=True)
         env.start()
         self.addCleanup(env.stop)

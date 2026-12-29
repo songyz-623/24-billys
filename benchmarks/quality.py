@@ -60,7 +60,7 @@ NOTES = [
 
 
 def evaluate():
-    with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"HOME": tmp, "BILLY_HOME": tmp + "/data"}, clear=True):
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"HOME": tmp, "USERPROFILE": tmp, "BILLY_HOME": tmp + "/data"}, clear=True):
         root = Path(tmp) / "workspace"
         root.mkdir()
         ctx = scope.enable(root=root, host="codex")

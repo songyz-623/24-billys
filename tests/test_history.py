@@ -27,15 +27,19 @@ for line in sys.stdin:
 """
 
 
+def install_fake_codex(directory, env, program=FAKE):
+    binary = directory / "codex"
+    binary.write_text(program, encoding="utf8")
+    binary.chmod(0o700)
+    if os.name == "nt":
+        binary.with_suffix(".cmd").write_text('@python "%~dp0codex" %*\n', encoding="utf8")
+    env["PATH"] = str(directory) + os.pathsep + env["PATH"]
+
+
 class History(BillyCase):
     def test_scoped_archive_and_source(self):
         self.enable()
-        binary = self.temp / "codex"
-        binary.write_text(FAKE)
-        binary.chmod(0o700)
-        if os.name=="nt":
-            binary.with_suffix(".cmd").write_text('@python "%~dp0codex" %*\n')
-        self.env["PATH"] = str(self.temp) + os.pathsep + self.env["PATH"]
+        install_fake_codex(self.temp, self.env)
         ids, cursor = [], None
         for _ in range(5):
             page = self.call("history.list", root=str(self.cwd), cursor=cursor)
